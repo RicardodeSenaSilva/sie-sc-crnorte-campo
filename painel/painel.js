@@ -169,6 +169,10 @@ function iniciarMapa() {
     '<b style="margin-top:4px">Serviço da OS</b>' + uniq(T.filter(t => !t.extra).map(t => t.serv + '|' + t.cor)).map(s => { const [a, c] = s.split('|'); return `<div><i class="ln" style="background:${esc(c)}"></i>${esc(a)}</div>`; }).join('') +
     `<div><i class="dot" style="background:#fff;border:3px solid ${COR_EXTRA}"></i>Ponto adicional (campo)</div><div><i class="ln" style="background:#3C3C3C"></i>Rodovias do contrato</div>`;
 }
+const nomeRod = r => /^(SC|BR)-/.test(r) ? r : /^CONTORNO/.test(r) ? 'Contorno Garuva' : r.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()).replace(/\b(Do|Da|De|Dos)\b/g, s => s.toLowerCase());
+const rotKm = (r, k) => `${nomeRod(r)} - Km ${Math.round(k)}`;
+// zoom 13: rótulo a cada 5 km (os traços continuam km a km); zoom 14 em diante: rótulo em todo km
+const mostraRot = (k, z) => z >= 14 || Math.round(k) % 5 === 0;
 function desenhaKm() {
   if (!kmL || !map.hasLayer(kmL)) return;
   kmL.clearLayers(); if (!KM || map.getZoom() < 13) return;
@@ -181,7 +185,7 @@ function desenhaKm() {
     const half = (inteiro ? 28 : 14) / 111320, px = -vy / n * half / kx, py = vx / n * half, tr = [[q[1] - py, q[2] - px], [q[1] + py, q[2] + px]];
     L.polyline(tr, { color: '#1E1E1E', weight: inteiro ? 7 : 5, interactive: false }).addTo(kmL);
     L.polyline(tr, { color: '#FFCC00', weight: inteiro ? 4 : 2.5, interactive: false }).addTo(kmL);
-    if (inteiro && !(i > 0 && t.p[i - 1][0] === k)) L.tooltip({ permanent: true, direction: 'right', className: 'kml', offset: [6, 0] }).setLatLng([q[1], q[2]]).setContent('km ' + Math.round(k)).addTo(kmL);
+    if (inteiro && mostraRot(k, map.getZoom()) && !(i > 0 && t.p[i - 1][0] === k)) L.marker([q[1], q[2]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'kml', html: `<span>${rotKm(t.r, k)}</span>`, iconSize: null }) }).addTo(kmL);
   }));
 }
 const mk = {};

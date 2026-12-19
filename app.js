@@ -362,6 +362,10 @@ function kmDe(lat, lon, raio = 300) { // rodovia e km mais próximos da coordena
     } }
   return best && best.d <= raio ? best : null;
 }
+const nomeRod = r => /^(SC|BR)-/.test(r) ? r : /^CONTORNO/.test(r) ? 'Contorno Garuva' : r.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()).replace(/\b(Do|Da|De|Dos)\b/g, s => s.toLowerCase());
+const rotKm = (r, k) => `${nomeRod(r)} - Km ${Math.round(k)}`;
+// zoom 13: rótulo a cada 5 km (os traços continuam km a km); zoom 14 em diante: rótulo em todo km
+const mostraRot = (k, z) => z >= 14 || Math.round(k) % 5 === 0;
 function camadaKm(m) { // km inteiro com número e traço; meio km só com traço. Só desenha o que está na tela, a partir do zoom 13
   const g = L.layerGroup().addTo(m);
   const desenhaKm = () => {
@@ -376,7 +380,7 @@ function camadaKm(m) { // km inteiro com número e traço; meio km só com traç
       const tr = [[q[1] - py, q[2] - px], [q[1] + py, q[2] + px]];
       L.polyline(tr, { color: '#1E1E1E', weight: inteiro ? 7 : 5, opacity: .9, interactive: false }).addTo(g);
       L.polyline(tr, { color: '#FFCC00', weight: inteiro ? 4 : 2.5, opacity: 1, interactive: false }).addTo(g);
-      if (inteiro && !(i > 0 && t.p[i - 1][0] === k)) L.marker([q[1], q[2]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'kml', html: `<span>km ${Math.round(k)}</span>`, iconSize: null }) }).addTo(g);
+      if (inteiro && mostraRot(k, z) && !(i > 0 && t.p[i - 1][0] === k)) L.marker([q[1], q[2]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'kml', html: `<span>${rotKm(t.r, k)}</span>`, iconSize: null }) }).addTo(g);
     }));
   };
   carregarKm().then(desenhaKm); m.on('zoomend moveend', desenhaKm);

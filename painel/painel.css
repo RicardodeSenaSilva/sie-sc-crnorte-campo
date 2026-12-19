@@ -79,7 +79,7 @@ aside.fech{margin-left:-360px}
 .aviso{position:absolute;left:58px;top:12px;z-index:500;background:var(--dark);color:#fff;border-left:4px solid var(--y);padding:8px 12px;font-size:12.5px;max-width:320px;border-radius:4px;display:none}
 .lbl{background:var(--panel);color:var(--ink);border:1px solid var(--line);font-family:Raleway,Arial;font-weight:700;font-size:12px;padding:3px 8px;border-radius:4px;box-shadow:none}
 .lbl:before{display:none}
-.kml{background:none;border:0;box-shadow:none;font-weight:700;font-size:11px;color:#1E1E1E;text-shadow:0 0 3px #fff,0 0 3px #fff}
+.kml{background:none;border:0}.kml span{display:inline-block;transform:translate(-50%,-170%);background:rgba(30,30,30,.85);color:#FFCC00;font:700 10px/1 Arial,sans-serif;padding:2px 4px;border-radius:3px;white-space:nowrap}
 .leaflet-container{font-family:Arial,sans-serif}
 /* ficha do ponto */
 .ficha{width:360px;flex:none;background:var(--panel);border-left:1px solid var(--line);overflow:auto;display:none}

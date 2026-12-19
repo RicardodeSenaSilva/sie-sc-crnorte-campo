@@ -128,7 +128,7 @@ main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
 .novo{display:flex;align-items:center;gap:10px;padding:12px 14px 0;flex-wrap:wrap}
 .novo small{color:var(--mute);font-size:12.5px}
 .bnovo{box-shadow:0 2px 8px rgba(0,0,0,.35)}
-.kml span{display:inline-block;transform:translate(-50%,-150%);background:#1E1E1E;color:#FFCC00;font:700 11px/1 Arial,sans-serif;padding:3px 5px;border-radius:4px;white-space:nowrap;border:1px solid #FFCC00}
+.kml span{display:inline-block;transform:translate(-50%,-170%);background:rgba(30,30,30,.85);color:#FFCC00;font:700 10px/1 Arial,sans-serif;padding:2px 4px;border-radius:3px;white-space:nowrap}
 .fmed{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .fmh{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .fmh b{font-size:14.5px}
