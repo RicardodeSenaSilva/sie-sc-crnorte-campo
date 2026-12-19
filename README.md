@@ -1,4 +1,4 @@
-# SIE/SC CRNORTE – App de campo (PWA)
+# SIE CRNORTE – App de campo (PWA)
 
 App instalável (Chrome > "Instalar app") para registro fotográfico de execução do contrato CT 071/2026.
 Funciona offline e envia as fotos quando volta o sinal. Servido pelo GitHub Pages.

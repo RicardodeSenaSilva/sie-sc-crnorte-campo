@@ -32,12 +32,13 @@ function slotsDe(layout) {
 let db;
 function abrirDB() {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open('campo-ct071', 2);
+    const r = indexedDB.open('campo-ct071', 3);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('fotos')) { const f = d.createObjectStore('fotos', { keyPath: 'id' }); f.createIndex('ponto', 'ponto'); }
       if (!d.objectStoreNames.contains('reg')) d.createObjectStore('reg', { keyPath: 'ponto' });
       if (!d.objectStoreNames.contains('retro')) d.createObjectStore('retro', { keyPath: 'id' }); // medições de retrorrefletividade
+      if (!d.objectStoreNames.contains('extras')) d.createObjectStore('extras', { keyPath: 'id' }); // pontos criados no campo (com ou sem OS)
     };
     r.onsuccess = () => { db = r.result; ok(); };
     r.onerror = () => erro(r.error);
@@ -53,16 +54,22 @@ const todos = st => tx(st, 'readonly', s => s.getAll());
 
 // ---------- estado ----------
 let DADOS = null, FOTOS = [], REG = {}, USU = null, aba = 'pontos', abertos = new Set();
-let RETRO = null, MED = []; // estações de retro (perfil Retro) e medições guardadas no celular
+let RETRO = null, MED = [], EXTRAS = []; // estações de retro (perfil Retro), medições e pontos adicionais guardados no celular
 const tem = p => !!USU && (USU.perfis || ['campo']).includes(p);
 try { USU = JSON.parse(localStorage.getItem('usu') || 'null'); abertos = new Set(JSON.parse(localStorage.getItem('abertos') || '[]')); } catch (e) {}
-const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o }))));
+const LAYOUTS = [['Sinalização Vertical', 'Placa (vertical)'], ['Horizontal Inscrições / Áreas Especiais', 'Seta, legenda, zebrado (inscrições)'],
+  ['Horizontal Longitudinal', 'Pintura longitudinal'], ['Horizontal Longitudinal Tachas', 'Tachas / tachões'], ['Dispositivos Auxiliares Cilindros', 'Cilindros e balizadores'],
+  ['Dispositivos de Segurança', 'Defensa, terminal, atenuador']];
+const COR_EXTRA = '#7B1FA2';
+const itemExtra = x => ({ id: x.id, rod: x.rod, desc: x.desc, ki: x.km, kf: x.km, serv: x.serv, layout: x.layout, cor: COR_EXTRA, qtd: x.os ? 'OS ' + x.os : 'Sem OS', mat: x.mat || '', g: [] });
+const pontoExtra = x => ({ id: x.id, km: fmtKm(x.km), lat: x.lat, lon: x.lon, tr: x.trecho || '', it: itemExtra(x), os: { id: x.os || 'SEM OS', data: '' }, extra: x });
+const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o })))).concat(EXTRAS.map(pontoExtra));
 function situacao(pid, layout) {
   const fs = FOTOS.filter(f => f.ponto === pid);
   const temA = fs.some(f => f.slot[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D');
   return temA && temD ? 'ok' : temA ? 'antes' : 'sem';
 }
-async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); contarFila(); }
+async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); contarFila(); }
 
 // ---------- utilidades ----------
 function aviso(txt, ms = 4000) { const a = $('#aviso'); a.textContent = txt; a.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => a.hidden = true, ms); }
@@ -92,16 +99,28 @@ function rede() {
   b.textContent = on ? 'Com sinal' : 'Sem sinal'; b.classList.toggle('off', !on);
 }
 function contarFila() {
-  const n = FOTOS.filter(f => !f.enviado).length + MED.filter(m => !m.enviado).length, i = $('#fila');
+  const n = FOTOS.filter(f => !f.enviado).length + MED.filter(m => !m.enviado).length + EXTRAS.filter(x => !x.enviado).length, i = $('#fila');
   i.hidden = !n; i.textContent = n;
 }
 let enviando = false;
 async function enviar() {
   if (enviando || !navigator.onLine || !USU) return;
-  const fila = FOTOS.filter(f => !f.enviado), filaR = MED.filter(m => !m.enviado);
-  if (!fila.length && !filaR.length) return;
+  const fila = FOTOS.filter(f => !f.enviado), filaR = MED.filter(m => !m.enviado), filaX = EXTRAS.filter(x => !x.enviado);
+  if (!fila.length && !filaR.length && !filaX.length) return;
   if (!CFG.API_URL) { if (aba === 'envios') desenhar(); return; } // modo demonstração: fica no celular
   enviando = true;
+  for (const x of filaX) { // pontos adicionais: o escritório fica sabendo do ponto mesmo antes das fotos
+    try {
+      const { enviado, erro, ...corpo } = x;
+      const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...corpo, acao: 'ponto_extra', token: USU.token || '' }) });
+      const j = await r.json();
+      if (j.erro === 'sessao') { sessaoVencida(); enviando = false; return; }
+      if (!j.ok) throw new Error(j.erro || 'recusado');
+      x.enviado = new Date().toISOString(); x.erro = '';
+    } catch (e) { x.erro = String(e.message || e); }
+    await salvar('extras', x);
+    if (!navigator.onLine) break;
+  }
   for (const m of filaR) {
     try {
       const { enviado, erro, ...corpo } = m;
@@ -118,7 +137,8 @@ async function enviar() {
     try {
       const b64 = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(f.blob); });
       const reg = REG[f.ponto] || {};
-      const corpo = { acao: 'foto', token: USU.token || '', id: f.id, ponto: f.ponto, slot: f.slot, rotulo: f.rotulo, origem: f.origem,
+      const corpo = f.tipo === 'retro' ? { acao: 'foto_retro', token: USU.token || '', id: f.id, estacao: f.ponto, mk: f.mk, marca: f.rotulo, aval: f.aval, origem: f.origem,
+        data_foto: f.data, lat: f.lat, lon: f.lon, precisao: f.acc, alertas: f.alertas, os: f.os, rodovia: f.rod, km: f.km, imagem: b64 } : { acao: 'foto', token: USU.token || '', id: f.id, ponto: f.ponto, slot: f.slot, rotulo: f.rotulo, origem: f.origem,
         data_foto: f.data, lat: f.lat, lon: f.lon, precisao: f.acc, alertas: f.alertas, os: f.os, rodovia: f.rod, km: f.km, servico: f.serv,
         qtd_exec: reg.qtd || '', obs: reg.obs || '', imagem: b64 };
       const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) });
@@ -147,8 +167,16 @@ function escolher(pid, slot, origem) {
   const inp = origem === 'Câmera' ? $('#in-cam') : $('#in-gal');
   inp.value = ''; inp.click();
 }
+async function lerExif(arq) {
+  try {
+    const ex = await exifr.parse(arq, { gps: true, pick: ['DateTimeOriginal', 'CreateDate', 'latitude', 'longitude'] });
+    if (ex) { const d = ex.DateTimeOriginal || ex.CreateDate; return { lat: ex.latitude ?? null, lon: ex.longitude ?? null, data: d ? new Date(d).toISOString() : null }; }
+  } catch (err) {}
+  return { lat: null, lon: null, data: null };
+}
 async function recebeu(e) {
   const arq = e.target.files[0]; if (!arq || !alvo) return;
+  if (alvo.retro) return recebeuRetro(arq, e);
   const { p, slot, origem } = alvo; alvo = null;
   aviso('Guardando a foto…', 2000);
   let lat = null, lon = null, acc = null, data = null; const alertas = [];
@@ -210,7 +238,14 @@ function telaLogin() {
   };
 }
 function telaPontos() {
-  let h = '';
+  let h = `<div class="novo"><button class="bt pri" id="b-novo" type="button">+ Novo ponto</button><small>Serviço pedido pela fiscalização ou fora da OS</small></div>`;
+  if (EXTRAS.length) {
+    const ab = abertos.has('XTR'), pts = EXTRAS.map(pontoExtra), sts = pts.map(p => situacao(p.id));
+    h += `<div class="os"><b>Pontos adicionais</b><span>${pts.length} criados no campo</span></div>
+      <div class="tr${ab ? ' open' : ''}" data-it="XTR"><button aria-expanded="${ab}"><span class="sv"><i style="background:${COR_EXTRA}"></i>Criados no campo</span><span class="ct">${sts.filter(s => s === 'ok').length}/${sts.length}</span>
+      <span class="lc">Com ou sem OS · conferidos pelo escritório</span></button>
+      <div class="pts">${pts.map((p, i) => `<button class="pt" data-p="${esc(p.id)}"><i class="dot" style="background:${ST[sts[i]].c}"></i><span><b>${esc(p.it.rod)} km ${esc(p.km)}</b> · ${esc(p.it.serv)}<br><small>${ST[sts[i]].t} · ${esc(p.os.id === 'SEM OS' ? 'sem OS' : 'OS ' + p.os.id)}${p.extra.enviado ? '' : ' · no celular'}</small></span><span class="ch">›</span></button>`).join('')}</div></div>`;
+  }
   DADOS.os.forEach(o => {
     const n = o.itens.reduce((s, it) => s + it.pts.length, 0);
     h += `<div class="os"><b>OS ${esc(o.id)}</b><span>${esc(o.data)} · ${n} pontos</span></div>`;
@@ -232,6 +267,7 @@ function telaPontos() {
     b.parentElement.classList.toggle('open'); b.setAttribute('aria-expanded', abertos.has(id));
   });
   tela.querySelectorAll('.pt').forEach(b => b.onclick = () => abrirPonto(b.dataset.p));
+  $('#b-novo').onclick = () => { novoPonto = {}; desenhar(); };
 }
 let pontoAberto = null;
 function abrirPonto(pid) { pontoAberto = pid; desenhar(); tela.scrollTop = 0; }
@@ -253,9 +289,16 @@ function telaPonto() {
    <div class="card form"><label>Quantidade executada (opcional)<input id="r-qtd" inputmode="decimal" value="${esc(reg.qtd || '')}" placeholder="Ex.: 120 un ou 85,5 m²"></label>
    <label>Observação<textarea id="r-obs" rows="2" placeholder="Interferências, chuva, faltou material…">${esc(reg.obs || '')}</textarea></label></div>
    <h3 class="h3">Carimbo do relatório</h3>
-   <dl class="card carimbo">${[['Local', p.it.rod], ['KM', p.km], ['Serviço', 'Implantação'], ['Material', p.it.mat], ['Coordenadas', coord(p.lat) + ' / ' + coord(p.lon)], ['Encarregado', USU.nome], ['OS', p.os.id], ['Trecho', p.tr]].map(r => `<div><dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>`;
+   <dl class="card carimbo">${[['Local', p.it.rod], ['KM', p.km], ['Serviço', p.extra ? p.it.serv : 'Implantação'], ['Material', p.it.mat], ['Coordenadas', coord(p.lat) + ' / ' + coord(p.lon)], ['Encarregado', USU.nome], ['OS', p.os.id], ['Trecho', p.tr]].concat(p.extra ? [['Descrição', p.extra.desc], ['Pedido por', p.extra.solicitante || '—']] : []).map(r => `<div><dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>
+   ${p.extra && !p.extra.enviado && !FOTOS.some(f => f.ponto === p.id && f.enviado) ? '<div class="pad"><button class="bt" id="x-del" type="button">Excluir este ponto adicional</button></div>' : ''}`;
   $('#volta').onclick = () => { urls.forEach(URL.revokeObjectURL); pontoAberto = null; desenhar(); };
   tela.querySelectorAll('.bts button').forEach(b => b.onclick = () => escolher(p.id, b.dataset.s, b.dataset.o));
+  if ($('#x-del')) $('#x-del').onclick = async () => {
+    if (!$('#x-del').dataset.ok) { $('#x-del').dataset.ok = 1; $('#x-del').textContent = 'Toque de novo para excluir'; return; }
+    await tx('extras', 'readwrite', s => s.delete(p.id));
+    for (const f of FOTOS.filter(f => f.ponto === p.id)) await tx('fotos', 'readwrite', s => s.delete(f.id));
+    await recarregar(); urls.forEach(URL.revokeObjectURL); pontoAberto = null; aviso('Ponto adicional excluído.'); desenhar();
+  };
   const guarda = () => salvar('reg', { ponto: p.id, qtd: $('#r-qtd').value, obs: $('#r-obs').value, em: new Date().toISOString() }).then(recarregar);
   $('#r-qtd').onchange = guarda; $('#r-obs').onchange = guarda;
 }
@@ -270,8 +313,48 @@ function telaMapa() {
     grupo.push(L.polyline(it.g, { color: it.cor, weight: 7 }).addTo(mapa).bindTooltip(esc(`${it.serv} · ${it.rod}`)));
     it.pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 9, color: '#fff', weight: 2, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); }));
   }));
-  mapa.fitBounds(L.featureGroup(grupo).getBounds(), { padding: [30, 30], animate: false });
+  EXTRAS.map(pontoExtra).forEach(p => grupo.push(L.circleMarker([p.lat, p.lon], { radius: 9, color: COR_EXTRA, weight: 3, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa)
+    .bindTooltip(esc(`${p.it.serv} · km ${p.km}`)).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); })));
+  if (grupo.length) mapa.fitBounds(L.featureGroup(grupo).getBounds(), { padding: [30, 30], animate: false }); else mapa.setView([-26.3, -49.2], 9);
+  camadaKm(mapa);
+  const bn = L.control({ position: 'bottomright' });
+  bn.onAdd = () => { const b = L.DomUtil.create('button', 'bt pri bnovo'); b.type = 'button'; b.textContent = '+ Novo ponto';
+    L.DomEvent.on(b, 'click', ev => { L.DomEvent.stop(ev); const c = mapa.getCenter(); novoPonto = { lat: c.lat, lon: c.lng, doMapa: true }; aba = 'pontos'; marcarAba(); desenhar(); }); return b; };
+  bn.addTo(mapa);
   seguirPosicao();
+}
+// ---------- estaqueamento de km (planilha de trechos manda; KMZ só desenha o eixo) ----------
+let KM = null;
+async function carregarKm() { if (!KM) { try { KM = await (await fetch('dados/km.json')).json(); } catch (e) { KM = { t: [] }; } } return KM; }
+function kmDe(lat, lon, raio = 300) { // rodovia e km mais próximos da coordenada
+  if (!KM) return null;
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110570; let best = null;
+  for (const t of KM.t) { const p = t.p;
+    for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i];
+      const ax = (a[2] - lon) * kx, ay = (a[1] - lat) * ky, dx = (b[2] - a[2]) * kx, dy = (b[1] - a[1]) * ky, L2 = dx * dx + dy * dy;
+      const u = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, d = Math.hypot(ax + u * dx, ay + u * dy);
+      if (!best || d < best.d) best = { d, rod: t.r, trecho: t.c, km: Math.round((a[0] + u * (b[0] - a[0])) * 1000) / 1000 };
+    } }
+  return best && best.d <= raio ? best : null;
+}
+function camadaKm(m) { // km inteiro com número e traço; meio km só com traço. Só desenha o que está na tela, a partir do zoom 13
+  const g = L.layerGroup().addTo(m);
+  const desenhaKm = () => {
+    g.clearLayers(); if (!KM || m.getZoom() < 13) return;
+    const bb = m.getBounds().pad(0.15), z = m.getZoom(), so1 = z < 14;
+    KM.t.forEach(t => t.p.forEach((q, i) => {
+      const k = q[0], inteiro = Math.abs(k - Math.round(k)) < 1e-6, meio = Math.abs(k * 2 - Math.round(k * 2)) < 1e-6;
+      if (!meio || (!inteiro && so1) || !bb.contains([q[1], q[2]])) return;
+      const a = t.p[Math.max(i - 1, 0)], b = t.p[Math.min(i + 1, t.p.length - 1)];
+      const kx = Math.cos(q[1] * Math.PI / 180), vx = (b[2] - a[2]) * kx, vy = b[1] - a[1], n = Math.hypot(vx, vy) || 1;
+      const half = (inteiro ? 28 : 14) / 111320, px = -vy / n * half / kx, py = vx / n * half;
+      const tr = [[q[1] - py, q[2] - px], [q[1] + py, q[2] + px]];
+      L.polyline(tr, { color: '#1E1E1E', weight: inteiro ? 7 : 5, opacity: .9, interactive: false }).addTo(g);
+      L.polyline(tr, { color: '#FFCC00', weight: inteiro ? 4 : 2.5, opacity: 1, interactive: false }).addTo(g);
+      if (inteiro && !(i > 0 && t.p[i - 1][0] === k)) L.marker([q[1], q[2]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'kml', html: `<span>km ${Math.round(k)}</span>`, iconSize: null }) }).addTo(g);
+    }));
+  };
+  carregarKm().then(desenhaKm); m.on('zoomend moveend', desenhaKm);
 }
 // Ponto azul: posição atual do encarregado e o caminho percorrido enquanto o mapa está aberto
 let vigia = null, rastro = [], seguir = true;
@@ -300,6 +383,54 @@ function seguirPosicao(auto = true) {
   }, () => aviso('Não consegui ler o GPS. Confira se a localização do celular está ligada.'), { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
 }
 function pararPosicao() { if (vigia != null) { navigator.geolocation.clearWatch(vigia); vigia = null; } }
+// ---------- ponto adicional (serviço sem OS prévia ou fora dos pontos da OS) ----------
+let novoPonto = null;
+function telaNovo() {
+  const np = novoPonto, osList = (DADOS.os || []).map(o => o.id);
+  tela.innerHTML = `<div class="vol"><button id="volta" aria-label="Voltar">‹</button><div><b>Novo ponto</b><span>Arraste o mapa ou toque para marcar o local</span></div></div>
+    <div id="mapa-n" class="mapa-r"></div>
+    <div class="card form" id="f-novo">
+      <div class="dup"><label>Rodovia<select id="n-rod"></select></label><label>KM<input id="n-km" inputmode="decimal" placeholder="Ex.: 12,350"></label></div>
+      <small class="mut" id="n-onde">Lendo a posição…</small>
+      <label>Tipo de serviço<select id="n-lay">${LAYOUTS.map(l => `<option value="${esc(l[0])}">${esc(l[1])}</option>`).join('')}</select></label>
+      <label>Serviço<input id="n-serv" maxlength="80" placeholder="Ex.: Placa R-19 60 km/h, seta de retorno"></label>
+      <label>Descrição / local<textarea id="n-desc" rows="2" maxlength="300" placeholder="Ex.: Pedido do fiscal na vistoria, lado direito, antes da ponte"></textarea></label>
+      <label>Material<input id="n-mat" maxlength="80" placeholder="Ex.: Película tipo III, termoplástico"></label>
+      <label>OS<select id="n-os"><option value="">Sem OS (pedido da fiscalização)</option>${osList.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>
+      <label>Quem pediu<input id="n-sol" maxlength="80" placeholder="Nome do fiscal ou setor"></label>
+      <button class="bt pri" id="n-ok" type="button">Criar ponto e tirar o ANTES</button>
+    </div>`;
+  $('#volta').onclick = () => { novoPonto = null; desenhar(); };
+  mapa = L.map('mapa-n', { preferCanvas: true });
+  if (navigator.onLine) L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens Esri' }).addTo(mapa);
+  const mk = L.marker([np.lat || -26.3, np.lon || -49.2], { draggable: true }).addTo(mapa);
+  mapa.setView(mk.getLatLng(), np.lat ? 16 : 9);
+  camadaKm(mapa);
+  const selRod = $('#n-rod');
+  carregarKm().then(k => { const rods = [...new Set(k.t.map(t => t.r))].sort(); selRod.innerHTML = '<option value="">Escolha</option>' + rods.map(r => `<option>${esc(r)}</option>`).join(''); atualiza(); });
+  let pos = { lat: np.lat, lon: np.lon, acc: null }, trecho = '';
+  function atualiza() {
+    const ll = mk.getLatLng(); pos.lat = ll.lat; pos.lon = ll.lng;
+    const r = kmDe(ll.lat, ll.lng, 300);
+    if (r) { selRod.value = r.rod; $('#n-km').value = String(r.km.toFixed(3)).replace('.', ','); trecho = r.trecho; $('#n-onde').textContent = `${r.rod} km ${fmtKm(r.km)} · a ${Math.round(r.d)} m do eixo (km pela planilha de trechos)`; }
+    else { trecho = ''; $('#n-onde').textContent = 'Fora das rodovias da CRNOR (mais de 300 m do eixo). Informe rodovia e km.'; }
+  }
+  mk.on('dragend', atualiza);
+  mapa.on('click', ev => { mk.setLatLng(ev.latlng); atualiza(); });
+  if (!np.doMapa) gps().then(g => { if (!g || !mapa) return; pos.acc = g.acc; mk.setLatLng([g.lat, g.lon]); mapa.setView([g.lat, g.lon], 17); atualiza(); });
+  seguirPosicao(false);
+  $('#n-ok').onclick = async () => {
+    const km = Number($('#n-km').value.trim().replace(',', '.')), rod = selRod.value, serv = $('#n-serv').value.trim();
+    if (!rod) { aviso('Escolha a rodovia.'); return; }
+    if (!isFinite(km) || km < 0 || km > 1000 || $('#n-km').value.trim() === '') { aviso('Informe o km (ex.: 12,350).'); return; }
+    if (!serv) { aviso('Descreva o serviço (ex.: Placa R-19).'); return; }
+    const id = 'X' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const x = { id, rod, km, lat: pos.lat, lon: pos.lon, precisao: pos.acc, trecho, layout: $('#n-lay').value, serv, desc: $('#n-desc').value.trim(), mat: $('#n-mat').value.trim(),
+      os: $('#n-os').value, solicitante: $('#n-sol').value.trim(), criado: new Date().toISOString(), por: USU.nome, enviado: '', erro: '' };
+    await salvar('extras', x); await recarregar();
+    abertos.add('XTR'); novoPonto = null; aviso('Ponto criado. Tire a foto do ANTES.'); abrirPonto(id); enviar();
+  };
+}
 function telaEnvios() {
   const fs = [...FOTOS].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   const n = fs.filter(f => !f.enviado).length;
@@ -310,10 +441,13 @@ function telaEnvios() {
     ${fs.map(f => { const u = URL.createObjectURL(f.blob); urls.push(u);
       return `<div class="env"><img src="${u}" alt=""><div><b>${esc(f.rod)} km ${esc(f.km)}</b> · ${esc(f.rotulo)}<small>${esc(f.origem)} · ${fmtData(f.data)}${f.alertas.length ? ' · ' + esc(f.alertas.join('; ')) : ''}</small>${f.erro ? `<small style="color:#B83832">Falhou: ${esc(f.erro)}</small>` : ''}</div>
       <span class="tag ${f.enviado ? 'ok' : f.erro ? 'erro' : 'fila'}">${f.enviado ? 'Enviada' : f.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join('') || '<p class="vazio">Nenhuma foto ainda. Abra um ponto na aba Pontos para começar.</p>'}`;
+  if (EXTRAS.length) tela.insertAdjacentHTML('beforeend', '<h3 class="h3">Pontos adicionais</h3>' + EXTRAS.map(x =>
+    `<div class="env"><div class="rv" style="background:${COR_EXTRA};color:#fff">+</div><div><b>${esc(x.rod)} km ${esc(fmtKm(x.km))}</b> · ${esc(x.serv)}<small>${esc(x.os ? 'OS ' + x.os : 'Sem OS')} · ${fmtData(x.criado)}</small>${x.erro ? `<small style="color:#B83832">Falhou: ${esc(x.erro)}</small>` : ''}</div>
+    <span class="tag ${x.enviado ? 'ok' : x.erro ? 'erro' : 'fila'}">${x.enviado ? 'Enviado' : x.erro ? 'Tentar de novo' : 'No celular'}</span></div>`).join(''));
   if (tem('retro') && MED.length) tela.insertAdjacentHTML('beforeend', '<h3 class="h3">Medições de retro</h3>' + [...MED].sort((a, b) => b.data.localeCompare(a.data)).map(m =>
     `<div class="env"><div class="rv">${esc(Math.round(m.media))}</div><div><b>${esc(m.rodovia)} km ${esc(m.km)}</b> · ${esc(m.marca)}<small>${esc(m.aval)} · ${m.leituras.length} leituras · ${fmtData(m.data)}</small>${m.erro ? `<small style="color:#B83832">Falhou: ${esc(m.erro)}</small>` : ''}</div>
     <span class="tag ${m.enviado ? 'ok' : m.erro ? 'erro' : 'fila'}">${m.enviado ? 'Enviada' : m.erro ? 'Tentar de novo' : 'No celular'}</span></div>`).join(''));
-  $('#mandar').disabled = !(n || MED.some(m => !m.enviado)) || !navigator.onLine || !CFG.API_URL;
+  $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado)) || !navigator.onLine || !CFG.API_URL;
   $('#mandar').onclick = enviar;
   $('#sair').onclick = () => { limparLocal(); USU = null; telaLogin(); };
 }
@@ -382,6 +516,7 @@ function telaRetro() {
   });
   mapaR.fitBounds(L.featureGroup(g).getBounds(), { padding: [20, 20], animate: false });
   fetch('dados/rodovias.json').then(r => r.json()).then(rs => { if (mapa === mapaR) rs.forEach(t => L.polyline(t.g, { color: '#3C3C3C', weight: 2, opacity: .6 }).addTo(mapaR)); }).catch(() => {});
+  camadaKm(mapaR);
   seguirPosicao(false); // na lista de estações o mapa fica no trecho; o técnico liga o seguir se quiser
 }
 
@@ -395,6 +530,9 @@ function telaEstacao() {
     return `<div class="card marca" data-k="${esc(m.k)}"><div class="mh"><b>${esc(m.t)}</b><span>${esc(m.cor)} · sentido ${esc(m.sentido.toLowerCase())} · mín. ${min[m.cor]}</span></div>
       <div class="leit">${Array.from({ length: n }, (_, i) => `<input inputmode="decimal" aria-label="Leitura ${i + 1}" placeholder="${i + 1}" value="${vals[i] != null ? esc(String(vals[i]).replace('.', ',')) : ''}">`).join('')}</div>
       <div class="mres"><button class="bt mais" type="button">+ leitura</button><span class="res" aria-live="polite"></span></div>
+      <div class="fmed"><div class="fmh"><b>Anexar Fotos das Medições</b><button class="bt fadd" type="button" aria-label="Adicionar foto da medição" aria-expanded="false">+</button></div>
+        <div class="fop" hidden><button class="bt" type="button" data-o="Câmera">${ICO.cam}Câmera</button><button class="bt" type="button" data-o="Galeria">${ICO.gal}Galeria</button></div>
+        <div class="fth"></div></div>
       <div class="mres"><button class="bt pri salvar" type="button">Salvar ${esc(m.t.toLowerCase())}</button>${ult ? `<small class="mut">Salvo ${fmtData(ult.data)} · ${ult.enviado ? 'enviado' : 'no celular'}</small>` : ''}</div></div>`;
   };
   const falta = !c.equip || !c.cert || !c.validade;
@@ -418,6 +556,7 @@ function telaEstacao() {
       r.innerHTML = `${v.length}/${RN()} leituras${md != null ? ` · média <b>${num1(md)}</b>` : ''}${md != null && v.length >= RN() ? ` <span class="tag ${md >= min[m.cor] ? 'ok' : 'erro'}">${md >= min[m.cor] ? 'OK' : 'Abaixo do mínimo'}</span>` : ''}`;
     };
     box.querySelector('.leit').addEventListener('input', calc); calc();
+    fotosMedicao(box, e, m, aval);
     box.querySelector('.mais').onclick = () => { const i = document.createElement('input'); i.inputMode = 'decimal'; const k = box.querySelectorAll('.leit input').length + 1; i.placeholder = k; i.setAttribute('aria-label', 'Leitura ' + k); box.querySelector('.leit').append(i); i.focus(); };
     box.querySelector('.salvar').onclick = async ev => {
       const v = leit(), cc = cfgRetro();
@@ -442,6 +581,42 @@ function telaEstacao() {
     };
   });
 }
+// Fotos das medições de retro: quantas o técnico quiser; não são exigidas para salvar a medição nem para o relatório
+function fotosMedicao(box, e, m, aval) {
+  const th = box.querySelector('.fth'), op = box.querySelector('.fop'), add = box.querySelector('.fadd');
+  const mostra = () => {
+    th.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+    const fs = FOTOS.filter(f => f.tipo === 'retro' && f.ponto === e.id && f.mk === m.k && f.aval === aval).sort((a, b) => a.data.localeCompare(b.data));
+    th.innerHTML = fs.map(f => `<figure><img src="${URL.createObjectURL(f.blob)}" alt="Foto da medição"><figcaption>${f.enviado ? 'enviada' : 'no celular'}</figcaption>${f.enviado ? '' : `<button type="button" class="fx" data-id="${esc(f.id)}" aria-label="Remover foto">×</button>`}</figure>`).join('');
+    th.querySelectorAll('.fx').forEach(b => b.onclick = async () => { await tx('fotos', 'readwrite', s => s.delete(b.dataset.id)); await recarregar(); mostra(); });
+  };
+  box._mostraFotos = mostra; mostra();
+  add.onclick = () => { op.hidden = !op.hidden; add.setAttribute('aria-expanded', String(!op.hidden)); };
+  op.querySelectorAll('button').forEach(b => b.onclick = () => {
+    alvo = { retro: { e, m, aval, box }, origem: b.dataset.o };
+    const inp = b.dataset.o === 'Câmera' ? $('#in-cam') : $('#in-gal'); inp.value = ''; inp.click();
+  });
+}
+async function recebeuRetro(arq, ev) {
+  const { retro: { e, m, aval, box }, origem } = alvo; alvo = null;
+  let lat = null, lon = null, acc = null, data = null; const alertas = [];
+  if (origem === 'Galeria') {
+    const ex = await lerExif(arq); lat = ex.lat; lon = ex.lon; data = ex.data;
+    if (lat == null) alertas.push('Foto da galeria sem GPS');
+    if (!data) { alertas.push('Foto da galeria sem data'); data = new Date(arq.lastModified || Date.now()).toISOString(); }
+  } else {
+    const g = await alvo_gps(ev); data = new Date().toISOString();
+    if (g) { lat = g.lat; lon = g.lon; acc = g.acc; } else alertas.push('GPS indisponível na hora da foto');
+  }
+  if (lat != null) { const d = dist(lat, lon, e.lat, e.lon); if (d > (CFG.RAIO_ALERTA_M || 150)) alertas.push(`Foto a ${d} m da estação`); }
+  const blob = await reduzir(arq);
+  await salvar('fotos', { id: uuid(), tipo: 'retro', ponto: e.id, mk: m.k, aval, slot: 'R', rotulo: `${m.t} (${m.sentido.toLowerCase()})`, origem, blob, data, lat, lon, acc, alertas,
+    enviado: '', erro: '', os: e.t.os, rod: e.t.rod, km: e.km, serv: 'Retro ' + aval.toLowerCase(), encarregado: USU.nome });
+  await recarregar();
+  if (box.isConnected && box._mostraFotos) box._mostraFotos();
+  aviso(alertas.length ? 'Foto guardada com alerta: ' + alertas.join('; ') : 'Foto da medição guardada.', 4000);
+  enviar();
+}
 function sessaoVencida() {
   USU = null; limparLocal();
   aviso('Seu acesso venceu ou foi bloqueado pelo escritório. Entre de novo; as fotos guardadas continuam no celular.', 7000);
@@ -450,12 +625,12 @@ function sessaoVencida() {
 function marcarAba() { document.querySelectorAll('.abas button').forEach(b => b.dataset.a === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
 function desenhar() {
   if (mapa) { pararPosicao(); mapa.remove(); mapa = null; }
-  if (aba === 'pontos') pontoAberto ? telaPonto() : telaPontos();
+  if (aba === 'pontos') novoPonto ? telaNovo() : pontoAberto ? telaPonto() : telaPontos();
   else if (aba === 'mapa') telaMapa();
   else if (aba === 'retro') estAberta ? telaEstacao() : telaRetro();
   else telaEnvios();
 }
-document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { aba = b.dataset.a; if (aba !== 'pontos') pontoAberto = null; if (aba !== 'retro') estAberta = null; marcarAba(); desenhar(); });
+document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { aba = b.dataset.a; if (aba !== 'pontos') { pontoAberto = null; novoPonto = null; } if (aba !== 'retro') estAberta = null; marcarAba(); desenhar(); });
 
 async function carregarPontos() {
   if (!CFG.API_URL) { DADOS = await (await fetch('dados/exemplo.json')).json(); return true; }
@@ -498,7 +673,11 @@ async function iniciar() {
 }
 (async () => {
   rede();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const tinha = !!navigator.serviceWorker.controller; let recarregou = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregou && !alvo && performance.now() < 20000) { recarregou = true; location.reload(); } }); // versão nova: abre já atualizada
+    navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  }
   try { await abrirDB(); } catch (e) { tela.innerHTML = '<p class="vazio">Este celular não permitiu guardar dados. Abra o app pelo Chrome atualizado.</p>'; return; }
   if (USU && (!USU.expira || USU.expira < Date.now())) { USU = null; try { localStorage.removeItem('usu'); } catch (e) {} }
   USU ? iniciar() : telaLogin();
