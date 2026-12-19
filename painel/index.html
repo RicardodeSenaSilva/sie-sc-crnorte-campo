@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>SIE CRNORTE · Painel</title>
+<link rel="icon" href="../icone-192.png">
+<link rel="stylesheet" href="../lib/leaflet.css">
+<link rel="stylesheet" href="painel.css">
+</head>
+<body>
+<header>
+ <button class="menu" id="menu" aria-label="Abrir ou fechar a lista de trechos">&#9776;</button>
+ <img class="logo" alt="Sinasc" src="../logo.png">
+ <div><h1>SIE/SC CRNORTE</h1><p>Controle de campo e relatórios · Contrato CT 071/2026<span id="per"></span></p></div>
+ <img class="sie" alt="SIE/SC Secretaria de Infraestrutura e Mobilidade" src="../sie.png">
+</header>
+<nav id="nav" hidden>
+ <a href="#mapa" data-v="mapa">Mapa de execução</a>
+ <a href="#relatorios" data-v="relatorios">Relatórios fotográficos</a>
+ <a href="#pontos" data-v="pontos">Lista de pontos</a>
+ <a href="#retro" data-v="retro" hidden>Retrorrefletividade</a>
+ <span class="sp"></span><span class="demo" id="quem"></span>
+ <button class="navbt" id="recarregar" type="button">Atualizar dados</button>
+ <button class="navbt" id="sair" type="button">Sair</button>
+</nav>
+<main id="main">
+ <section class="view on" id="v-login">
+  <form class="login card" id="flog">
+   <h2>Entrar no painel</h2>
+   <p class="sub">Use o mesmo nome e código de acesso do app. O acesso ao painel é liberado na planilha de Permissões (coluna PAINEL WEB).</p>
+   <label>Seu nome<input id="l-nome" required autocomplete="name"></label>
+   <label>Código de acesso<input id="l-cod" required inputmode="numeric" autocomplete="off" type="password"></label>
+   <button class="bt pri" type="submit">Entrar</button>
+   <p class="note" id="l-msg" role="status"></p>
+  </form>
+ </section>
+ <section class="view" id="v-mapa">
+  <aside id="side">
+   <div class="ah">
+    <input id="busca" type="search" placeholder="Buscar rodovia, km ou serviço" aria-label="Buscar">
+    <div class="row"><button class="bt" id="abrir" type="button">Abrir todos</button><button class="bt" id="fechar" type="button">Recolher todos</button></div>
+   </div>
+   <div class="tree" id="tree"></div>
+  </aside>
+  <div class="work">
+   <button class="bt ftg" id="ftg" aria-expanded="false" type="button">Filtros</button>
+   <div class="filtros" id="filtros">
+    <label>Medição<select id="f-med"></select></label>
+    <label>De<input type="date" id="f-de"></label>
+    <label>Até<input type="date" id="f-ate"></label>
+    <label>OS<select id="f-os"></select></label>
+    <label>Serviço<select id="f-serv"></select></label>
+    <label>Rodovia<select id="f-rod"></select></label>
+    <label>Situação<select id="f-st"></select></label>
+    <label>Encarregado<select id="f-enc"></select></label>
+    <button class="bt" id="limpar" type="button">Limpar filtros</button>
+   </div>
+   <div class="kpis" id="kpis"></div>
+   <div class="mapw">
+    <div id="map" role="region" aria-label="Mapa"></div>
+    <details class="leg" id="legd" open><summary>Legenda</summary><div id="leg"></div></details>
+   </div>
+  </div>
+  <div class="ficha" id="ficha"></div>
+ </section>
+ <section class="view" id="v-relatorios"><div class="pg"><div class="wrap" id="rel"></div></div></section>
+ <section class="view" id="v-pontos"><div class="pg"><div class="wrap" id="lista"></div></div></section>
+ <section class="view" id="v-retro"><div class="pg"><div class="wrap" id="retro"></div></div></section>
+</main>
+<footer class="rod"><span id="fonte">Fonte: ordens de serviço, planilha de trechos CRNOR e registros do app de campo.</span><span>Atualizado em <b id="atu">—</b> · sinasc.com.br</span></footer>
+<div id="print" aria-hidden="true"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="../lib/leaflet.js"></script>
+<script src="painel.js"></script>
+</body>
+</html>
