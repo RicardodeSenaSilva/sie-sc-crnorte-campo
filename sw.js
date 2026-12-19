@@ -1,6 +1,6 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v6';
-const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
+const VERSAO = 'sie-crnorte-v7';
+const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSAO).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())));

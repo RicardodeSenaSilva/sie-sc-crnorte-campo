@@ -63,7 +63,13 @@ const LAYOUTS = [['Sinalização Vertical', 'Placa (vertical)'], ['Horizontal In
 const COR_EXTRA = '#7B1FA2';
 const itemExtra = x => ({ id: x.id, rod: x.rod, desc: x.desc, ki: x.km, kf: x.km, serv: x.serv, layout: x.layout, cor: COR_EXTRA, qtd: x.os ? 'OS ' + x.os : 'Sem OS', mat: x.mat || '', g: [] });
 const pontoExtra = x => ({ id: x.id, km: fmtKm(x.km), lat: x.lat, lon: x.lon, tr: x.trecho || '', it: itemExtra(x), os: { id: x.os || 'SEM OS', data: '' }, extra: x });
-const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o })))).concat(EXTRAS.map(pontoExtra));
+// pontos adicionais: os deste celular + os que o servidor já recebeu de toda a equipe (o deste celular prevalece)
+function todosExtras() {
+  const m = new Map(((DADOS && DADOS.extras) || []).map(x => [x.id, { ...x, enviado: x.enviado || 'servidor' }]));
+  EXTRAS.forEach(x => m.set(x.id, x));
+  return [...m.values()].sort((a, b) => String(a.criado).localeCompare(String(b.criado)));
+}
+const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o })))).concat(todosExtras().map(pontoExtra));
 function situacao(pid, layout) {
   const fs = FOTOS.filter(f => f.ponto === pid);
   const temA = fs.some(f => f.slot[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D');
@@ -239,12 +245,13 @@ function telaLogin() {
 }
 function telaPontos() {
   let h = `<div class="novo"><button class="bt pri" id="b-novo" type="button">+ Novo ponto</button><small>Serviço pedido pela fiscalização ou fora da OS</small></div>`;
-  if (EXTRAS.length) {
-    const ab = abertos.has('XTR'), pts = EXTRAS.map(pontoExtra), sts = pts.map(p => situacao(p.id));
+  const XT = todosExtras();
+  if (XT.length) {
+    const ab = abertos.has('XTR'), pts = XT.map(pontoExtra), sts = pts.map(p => situacao(p.id));
     h += `<div class="os"><b>Pontos adicionais</b><span>${pts.length} criados no campo</span></div>
       <div class="tr${ab ? ' open' : ''}" data-it="XTR"><button aria-expanded="${ab}"><span class="sv"><i style="background:${COR_EXTRA}"></i>Criados no campo</span><span class="ct">${sts.filter(s => s === 'ok').length}/${sts.length}</span>
-      <span class="lc">Com ou sem OS · conferidos pelo escritório</span></button>
-      <div class="pts">${pts.map((p, i) => `<button class="pt" data-p="${esc(p.id)}"><i class="dot" style="background:${ST[sts[i]].c}"></i><span><b>${esc(p.it.rod)} km ${esc(p.km)}</b> · ${esc(p.it.serv)}<br><small>${ST[sts[i]].t} · ${esc(p.os.id === 'SEM OS' ? 'sem OS' : 'OS ' + p.os.id)}${p.extra.enviado ? '' : ' · no celular'}</small></span><span class="ch">›</span></button>`).join('')}</div></div>`;
+      <span class="lc">Com ou sem OS · de toda a equipe</span></button>
+      <div class="pts">${pts.map((p, i) => `<button class="pt" data-p="${esc(p.id)}"><i class="dot" style="background:${ST[sts[i]].c}"></i><span><b>${esc(p.it.rod)} km ${esc(p.km)}</b> · ${esc(p.it.serv)}<br><small>${ST[sts[i]].t} · ${esc(p.os.id === 'SEM OS' ? 'sem OS' : 'OS ' + p.os.id)}${p.extra.enviado ? (p.extra.por && USU && p.extra.por !== USU.nome ? ' · criado por ' + esc(p.extra.por) : '') : ' · no celular'}</small></span><span class="ch">›</span></button>`).join('')}</div></div>`;
   }
   DADOS.os.forEach(o => {
     const n = o.itens.reduce((s, it) => s + it.pts.length, 0);
@@ -313,7 +320,7 @@ function telaMapa() {
     grupo.push(L.polyline(it.g, { color: it.cor, weight: 7 }).addTo(mapa).bindTooltip(esc(`${it.serv} · ${it.rod}`)));
     it.pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 9, color: '#fff', weight: 2, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); }));
   }));
-  EXTRAS.map(pontoExtra).forEach(p => grupo.push(L.circleMarker([p.lat, p.lon], { radius: 9, color: COR_EXTRA, weight: 3, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa)
+  todosExtras().map(pontoExtra).forEach(p => grupo.push(L.circleMarker([p.lat, p.lon], { radius: 9, color: COR_EXTRA, weight: 3, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa)
     .bindTooltip(esc(`${p.it.serv} · km ${p.km}`)).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); })));
   if (grupo.length) mapa.fitBounds(L.featureGroup(grupo).getBounds(), { padding: [30, 30], animate: false }); else mapa.setView([-26.3, -49.2], 9);
   camadaKm(mapa);
@@ -568,7 +575,7 @@ function telaEstacao() {
       const md = mediaAparada(v);
       const reg = { id: uuid(), estacao: e.id, mk: m.k, marca: `${m.t} (${m.sentido.toLowerCase()})`, cor: m.cor, sentido: m.sentido, aval, leituras: v, media: Math.round(md * 10) / 10,
         os: e.t.os, rodovia: e.t.rod, km: e.km, seg: e.seg, lat: p ? p.lat : null, lon: p ? p.lon : null, precisao: p ? p.acc : null, data: new Date().toISOString(),
-        equip: cc.equip, cert: cc.cert, incerteza: cc.incerteza || '', data_aplic: aval === 'INICIAL' ? cc.aplic[e.t.id] : '', obs: ($('#r-ob') || {}).value || '', enviado: '', erro: '' };
+        equip: cc.equip, cert: cc.cert, incerteza: cc.incerteza || '', validade: cc.validade || '', data_aplic: aval === 'INICIAL' ? cc.aplic[e.t.id] : '', obs: ($('#r-ob') || {}).value || '', enviado: '', erro: '' };
       const velha = medDe(e.id, m.k, aval);
       if (velha && !velha.enviado) await tx('retro', 'readwrite', s => s.delete(velha.id)); // corrige a que ainda não subiu
       await salvar('retro', reg); await recarregar();
