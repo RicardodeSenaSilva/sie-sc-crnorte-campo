@@ -1,5 +1,5 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v7';
+const VERSAO = 'sie-crnorte-v8';
 const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
@@ -21,3 +21,36 @@ self.addEventListener('fetch', e => {
   }
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
 });
+
+// ---------- envio em segundo plano (Background Sync) ----------
+// O Android dispara 'sync' quando a rede volta, mesmo com o app fechado. Se o app estiver aberto, ele mesmo envia.
+// Os dados ficam no IndexedDB do app; nada é apagado aqui, só marcado como enviado.
+self.addEventListener('sync', e => { if (e.tag === 'enviar') e.waitUntil(envioFundo()); });
+function idb() { return new Promise((ok, erro) => { const r = indexedDB.open('campo-ct071'); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); }); }
+function lerTodos(d, st) { return new Promise((ok, erro) => { if (!d.objectStoreNames.contains(st)) return ok([]); const q = d.transaction(st).objectStore(st).getAll(); q.onsuccess = () => ok(q.result); q.onerror = () => erro(q.error); }); }
+function gravar(d, st, v) { return new Promise((ok, erro) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v); t.oncomplete = ok; t.onerror = () => erro(t.error); }); }
+async function b64(blob) { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+async function envioFundo() {
+  const abertos = await self.clients.matchAll({ type: 'window' });
+  if (abertos.length) { abertos.forEach(c => c.postMessage('enviar')); return; }
+  const d = await idb();
+  const cfg = (await lerTodos(d, 'cfg')).find(c => c.k === 'envio');
+  if (!cfg || !cfg.api) return;
+  const post = async corpo => { const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...corpo, token: cfg.token }) }); return r.json(); };
+  let falhou = false;
+  const marca = async (st, x, j) => { if (j.ok) { x.enviado = new Date().toISOString(); x.erro = ''; } else { x.erro = j.erro || 'recusado'; if (j.erro === 'sessao') throw new Error('sessao'); } await gravar(d, st, x); };
+  try {
+    for (const x of (await lerTodos(d, 'extras')).filter(x => !x.enviado)) { const { enviado, erro, ...c } = x; await marca('extras', x, await post({ ...c, acao: 'ponto_extra' })); }
+    for (const m of (await lerTodos(d, 'retro')).filter(m => !m.enviado)) { const { enviado, erro, ...c } = m; await marca('retro', m, await post({ ...c, acao: 'retro' })); }
+    const reg = Object.fromEntries((await lerTodos(d, 'reg')).map(r => [r.ponto, r]));
+    for (const f of (await lerTodos(d, 'fotos')).filter(f => !f.enviado)) {
+      const imagem = await b64(f.blob), rg = reg[f.ponto] || {};
+      const corpo = f.tipo === 'retro'
+        ? { acao: 'foto_retro', id: f.id, estacao: f.ponto, mk: f.mk, marca: f.rotulo, aval: f.aval, origem: f.origem, data_foto: f.data, lat: f.lat, lon: f.lon, precisao: f.acc, alertas: f.alertas, os: f.os, rodovia: f.rod, km: f.km, imagem }
+        : { acao: 'foto', id: f.id, ponto: f.ponto, slot: f.slot, rotulo: f.rotulo, origem: f.origem, data_foto: f.data, lat: f.lat, lon: f.lon, precisao: f.acc, alertas: f.alertas, os: f.os, rodovia: f.rod, km: f.km, servico: f.serv, qtd_exec: rg.qtd || '', obs: rg.obs || '', imagem };
+      const j = await post(corpo); if (j.ok) f.url = j.url || '';
+      await marca('fotos', f, j);
+    }
+  } catch (err) { falhou = true; }
+  if (falhou) throw new Error('tentar de novo'); // o Android agenda nova tentativa
+}

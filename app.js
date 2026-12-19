@@ -32,13 +32,14 @@ function slotsDe(layout) {
 let db;
 function abrirDB() {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open('campo-ct071', 3);
+    const r = indexedDB.open('campo-ct071', 4);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('fotos')) { const f = d.createObjectStore('fotos', { keyPath: 'id' }); f.createIndex('ponto', 'ponto'); }
       if (!d.objectStoreNames.contains('reg')) d.createObjectStore('reg', { keyPath: 'ponto' });
       if (!d.objectStoreNames.contains('retro')) d.createObjectStore('retro', { keyPath: 'id' }); // medições de retrorrefletividade
       if (!d.objectStoreNames.contains('extras')) d.createObjectStore('extras', { keyPath: 'id' }); // pontos criados no campo (com ou sem OS)
+      if (!d.objectStoreNames.contains('cfg')) d.createObjectStore('cfg', { keyPath: 'k' }); // endereço e token para o envio em segundo plano
     };
     r.onsuccess = () => { db = r.result; ok(); };
     r.onerror = () => erro(r.error);
@@ -105,9 +106,26 @@ function rede() {
   b.textContent = on ? 'Com sinal' : 'Sem sinal'; b.classList.toggle('off', !on);
 }
 function contarFila() {
-  const n = FOTOS.filter(f => !f.enviado).length + MED.filter(m => !m.enviado).length + EXTRAS.filter(x => !x.enviado).length, i = $('#fila');
+  const pend = [...FOTOS.filter(f => !f.enviado).map(f => f.data), ...MED.filter(m => !m.enviado).map(m => m.data), ...EXTRAS.filter(x => !x.enviado).map(x => x.criado)];
+  const n = pend.length, i = $('#fila');
   i.hidden = !n; i.textContent = n;
+  // aviso forte: algo esperando envio há mais de 2 horas
+  const velho = pend.filter(Boolean).sort()[0], b = $('#pend');
+  const h = velho ? (Date.now() - Date.parse(velho)) / 36e5 : 0;
+  if (b) { b.hidden = !(n && h >= 2); b.textContent = `${n} item(ns) ainda não enviados (o mais antigo há ${h >= 24 ? Math.floor(h / 24) + ' dia(s)' : Math.floor(h) + ' h'}). Procure sinal e abra o app; não limpe os dados do Chrome.`; }
+  if (n) pedirSync();
 }
+// Envio em segundo plano: o Android acorda o app quando a rede voltar, mesmo com ele fechado
+function pedirSync() { if (!CFG.API_URL || !('serviceWorker' in navigator)) return; navigator.serviceWorker.ready.then(r => r.sync && r.sync.register('enviar')).catch(() => {}); }
+function guardarCfgEnvio() { if (db && USU && CFG.API_URL) salvar('cfg', { k: 'envio', api: CFG.API_URL, token: USU.token || '', nome: USU.nome }).catch(() => {}); }
+let ultimaAtualizacao = 0;
+async function atualizarPontos() { // pontos novos da equipe (OS e adicionais) ao voltar para o app
+  if (!USU || !CFG.API_URL || !navigator.onLine || Date.now() - ultimaAtualizacao < 60000) return;
+  ultimaAtualizacao = Date.now();
+  if (tem('campo') && await carregarPontos()) { if (aba === 'pontos' && !pontoAberto && !novoPonto) desenhar(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { enviar(); atualizarPontos(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'enviar') enviar(); });
 let enviando = false;
 async function enviar() {
   if (enviando || !navigator.onLine || !USU) return;
@@ -158,9 +176,9 @@ async function enviar() {
   }
   enviando = false; await recarregar(); if (aba === 'envios' || (aba === 'retro' && !estAberta)) desenhar();
 }
-addEventListener('online', () => { rede(); aviso('Sinal de volta. Enviando as fotos guardadas.'); enviar(); });
+addEventListener('online', () => { rede(); aviso('Sinal de volta. Enviando as fotos guardadas.'); enviar(); setTimeout(atualizarPontos, 3000); });
 addEventListener('offline', () => { rede(); aviso('Sem sinal. As fotos ficam guardadas no celular.'); });
-setInterval(enviar, 60000);
+setInterval(enviar, 30000);
 
 // ---------- captura ----------
 let alvo = null;
@@ -664,7 +682,7 @@ async function carregarRetro() {
   try { RETRO = JSON.parse(localStorage.getItem('retro') || 'null'); } catch (e) { RETRO = null; }
   return true;
 }
-function limparLocal() { try { ['usu', 'pontos', 'retro'].forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+function limparLocal() { try { ['usu', 'pontos', 'retro'].forEach(k => localStorage.removeItem(k)); } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
 async function iniciar() {
   $('#abas').hidden = false; $('#quem').textContent = USU.nome;
   // abas conforme o perfil do cadastro (o servidor também confere cada pedido)
@@ -676,6 +694,7 @@ async function iniciar() {
   if (!(await carregarRetro())) return;
   if (aba === 'retro' && !tem('retro')) { aba = 'pontos'; marcarAba(); }
   document.querySelector('.abas [data-a="retro"]').hidden = !tem('retro');
+  ultimaAtualizacao = Date.now(); guardarCfgEnvio();
   await recarregar(); desenhar(); enviar();
 }
 (async () => {
@@ -685,6 +704,7 @@ async function iniciar() {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregou && !alvo && performance.now() < 20000) { recarregou = true; location.reload(); } }); // versão nova: abre já atualizada
     navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // pede ao Android para não apagar as fotos guardadas
   try { await abrirDB(); } catch (e) { tela.innerHTML = '<p class="vazio">Este celular não permitiu guardar dados. Abra o app pelo Chrome atualizado.</p>'; return; }
   if (USU && (!USU.expira || USU.expira < Date.now())) { USU = null; try { localStorage.removeItem('usu'); } catch (e) {} }
   USU ? iniciar() : telaLogin();
