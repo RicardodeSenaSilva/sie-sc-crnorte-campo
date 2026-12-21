@@ -98,12 +98,14 @@ $('flog').onsubmit = async e => {
 $('sair').onclick = () => { try { localStorage.removeItem('painel_usu'); } catch (e) {} USU = null; telaLogin(); };
 $('recarregar').onclick = () => carregar();
 
-async function carregar() {
-  toast('Carregando os dados do campo…', 0);
+let gerando = false;
+setInterval(() => { if (USU && D && !gerando && document.visibilityState === 'visible') carregar(true); }, 120000); // o que a equipe faz aparece sozinho a cada 2 min
+async function carregar(silencioso) {
+  if (!silencioso) toast('Carregando os dados do campo…', 0);
   let j;
-  try { j = await chamar({ acao: 'painel_dados', token: USU.token }); } catch (e) { toast('Não consegui carregar. Confira a internet e use Atualizar dados.'); return; }
+  try { j = await chamar({ acao: 'painel_dados', token: USU.token }); } catch (e) { if (!silencioso) toast('Não consegui carregar. Confira a internet e use Atualizar dados.'); return; }
   if (!j.ok) { if (j.erro === 'sessao' || j.erro === 'perfil') { try { localStorage.removeItem('painel_usu'); } catch (e) {} USU = null; telaLogin(j.erro === 'perfil' ? 'Seu cadastro não libera o painel web.' : 'Sua sessão venceu. Entre de novo.'); } else toast('O servidor recusou: ' + j.erro); return; }
-  $('toast').hidden = true;
+  if (!silencioso) $('toast').hidden = true;
   montar(j);
   $('nav').hidden = false; $('quem').textContent = j.nome;
   const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro');
@@ -164,7 +166,7 @@ function iniciarMapa() {
     pl.on('click', () => abrirTr(t.id, true)); lines[t.id] = pl;
   });
   const g = Object.values(lines).concat(P.filter(p => p.lat != null).map(p => L.marker([p.lat, p.lon])));
-  map._fitB = g.length ? L.featureGroup(g).getBounds() : null; map._fitOk = false; enquadrar(map);
+  const primeira = map._fitB === undefined; map._fitB = g.length ? L.featureGroup(g).getBounds() : null; if (primeira) map._fitOk = false; enquadrar(map); // atualização automática não mexe no zoom
   $('leg').innerHTML = '<b>Situação do ponto</b>' + Object.values(ST).map(s => `<div><i class="dot" style="background:${s.c}"></i>${s.t}</div>`).join('') +
     '<b style="margin-top:4px">Serviço da OS</b>' + uniq(T.filter(t => !t.extra).map(t => t.serv + '|' + t.cor)).map(s => { const [a, c] = s.split('|'); return `<div><i class="ln" style="background:${esc(c)}"></i>${esc(a)}</div>`; }).join('') +
     `<div><i class="dot" style="background:#fff;border:3px solid ${COR_EXTRA}"></i>Ponto adicional (campo)</div><div><i class="ln" style="background:#3C3C3C"></i>Rodovias do contrato</div>`;
@@ -260,13 +262,13 @@ function ficha(id) {
 // ---------- relatórios fotográficos (layout PROSEG, SIE/SC + Sinasc) ----------
 const porPag = l => /Vertical|Longitudinal/.test(l) && !/Tachas/.test(l) ? 1 : 2;
 function relatorios(f) {
-  const v = P.filter(p => passa(p, f) && p.st === 'ok');
+  const v = P.filter(p => passa(p, f) && p.st !== 'sem'); // entra a partir da primeira foto (ANTES), para conferir durante a execução
   const g = {}; v.forEach(p => { const k = p.rod + '|' + p.layout; (g[k] = g[k] || []).push(p); });
   const med = MED.find(m => m.id === f.med);
-  const linhas = Object.entries(g).map(([k, ps]) => { const [r, l] = k.split('|'); return { k, r, l, n: ps.length, pg: Math.ceil(ps.length / porPag(l)) }; });
-  $('rel').innerHTML = `<div><h2>Relatórios fotográficos</h2><p class="sub">${med ? esc(med.t) : 'Todas as medições'} · entram só os pontos com ANTES e DEPOIS. Um relatório por rodovia e tipo de serviço. Use os filtros do mapa (medição, período, OS, serviço, rodovia, encarregado).</p></div>
-    <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Rodovia</th><th>Layout</th><th class="n">Pontos</th><th class="n">Páginas</th><th></th></tr></thead><tbody>
-    ${linhas.map(x => `<tr><td>${esc(x.r)}</td><td>${esc(x.l)}</td><td class="n">${x.n}</td><td class="n">${x.pg}</td><td><button class="bt pri" type="button" data-k="${esc(x.k)}">Gerar e imprimir (PDF)</button></td></tr>`).join('') || '<tr><td colspan="5">Nenhum ponto executado com esses filtros.</td></tr>'}
+  const linhas = Object.entries(g).map(([k, ps]) => { const [r, l] = k.split('|'); return { k, r, l, n: ps.length, ok: ps.filter(p => p.st === 'ok').length, pg: Math.ceil(ps.length / porPag(l)) }; });
+  $('rel').innerHTML = `<div><h2>Relatórios fotográficos</h2><p class="sub">${med ? esc(med.t) : 'Todas as medições'} · o ponto entra a partir da primeira foto; os que ainda não têm o DEPOIS saem marcados como em andamento. Um relatório por rodovia e tipo de serviço. Use os filtros do mapa (medição, período, OS, serviço, rodovia, encarregado).</p></div>
+    <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Rodovia</th><th>Layout</th><th class="n">Pontos</th><th class="n">Concluídos</th><th class="n">Em andamento</th><th class="n">Páginas</th><th></th></tr></thead><tbody>
+    ${linhas.map(x => `<tr><td>${esc(x.r)}</td><td>${esc(x.l)}</td><td class="n">${x.n}</td><td class="n">${x.ok}</td><td class="n">${x.n - x.ok}</td><td class="n">${x.pg}</td><td><button class="bt pri" type="button" data-k="${esc(x.k)}">Gerar e imprimir (PDF)</button></td></tr>`).join('') || '<tr><td colspan="7">Nenhum ponto com foto nesses filtros.</td></tr>'}
     </tbody></table></div><p class="note">O botão monta as páginas A4 com as fotos originais e abre a impressão. Para PDF, escolha "Salvar como PDF" no destino da impressão.</p></div>`;
   $('rel').querySelectorAll('[data-k]').forEach(b => b.onclick = () => gerarRelatorio(g[b.dataset.k], med, b));
 }
@@ -276,7 +278,7 @@ function cabPagina(titulo) {
 async function gerarRelatorio(ps, med, bt) {
   ps = [...ps].sort((a, b) => a.k - b.k);
   const fotos = ps.flatMap(p => Object.values(p.fotos).filter(f => f.arq));
-  bt.disabled = true; let feitas = 0; toast(`Baixando ${fotos.length} fotos…`, 0);
+  bt.disabled = true; gerando = true; let feitas = 0; toast(`Baixando ${fotos.length} fotos…`, 0);
   const url = {};
   await emLote(fotos, async f => { try { url[f.arq] = await fotoURL(f.arq, false); } catch (e) { url[f.arq] = ''; } toast(`Baixando fotos… ${++feitas}/${fotos.length}`, 0); });
   const lay = ps[0].layout, n = porPag(lay), pags = [];
@@ -286,14 +288,15 @@ async function gerarRelatorio(ps, med, bt) {
   $('print').innerHTML = pags.map((grupo, gi) => `<div class="pp">${cabPagina('REGISTRO FOTOGRÁFICO DIGITAL – ' + lay.toUpperCase())}
     <div class="id"><span><b>EMPRESA:</b> SINASC</span><span><b>CONTRATO:</b> CT 071/2026</span><span><b>OS:</b> ${esc(os)}</span><span><b>MEDIÇÃO:</b> ${esc(med ? med.t : '—')}</span><span><b>RODOVIA:</b> ${esc(ps[0].rod)}</span></div>
     ${grupo.map(p => { const sl = slotsDe(p.layout), cols = sl.length === 4 ? 2 : sl.length;
-      return `<div class="bl"><div class="ph" style="grid-template-columns:repeat(${cols},1fr)">${sl.map(r => { const f = p.fotos[r]; return `<figure><div class="im">${f && url[f.arq] ? `<img src="${url[f.arq]}" alt="">` : '<span>sem foto</span>'}</div><figcaption>${esc(r)}${f ? ' · ' + esc(fmtDH(f.data)) : ''}</figcaption></figure>`; }).join('')}</div>
+      return `<div class="bl"><div class="ph" style="grid-template-columns:repeat(${cols},1fr)">${sl.map(r => { const f = p.fotos[r]; return `<figure><div class="im">${f && url[f.arq] ? `<img src="${url[f.arq]}" alt="">` : `<span>${p.st === 'ok' ? 'sem foto' : 'aguardando foto'}</span>`}</div><figcaption>${esc(r)}${f ? ' · ' + esc(fmtDH(f.data)) : ''}</figcaption></figure>`; }).join('')}</div>
       <table><tr><td class="k">Local</td><td>${esc(p.rod)}</td><td class="k">KM</td><td>${esc(p.km)}</td></tr>
       <tr><td class="k">Serviço</td><td>${esc(p.serv)}</td><td class="k">Material</td><td>${esc(p.mat || '—')}</td></tr>
       <tr><td class="k">Coordenadas</td><td>${coord(p.lat)} / ${coord(p.lon)}</td><td class="k">Data da execução</td><td>${fmtD(p.dt)}</td></tr>
-      <tr><td class="k">Encarregado</td><td>${esc(p.enc)}</td><td class="k">OS / Trecho</td><td>${esc(p.os)} / ${esc(p.tr || '—')}</td></tr></table></div>`; }).join('')}
+      <tr><td class="k">Encarregado</td><td>${esc(p.enc)}</td><td class="k">OS / Trecho</td><td>${esc(p.os)} / ${esc(p.tr || '—')}</td></tr>
+      ${p.st === 'ok' ? '' : '<tr><td class="k">Situação</td><td colspan="3"><b>EM ANDAMENTO</b> · falta a foto do DEPOIS</td></tr>'}</table></div>`; }).join('')}
     <div class="rp"><span>Sinasc · Contrato CT 071/2026 · gerado em ${esc(gerado)}</span><span>Página ${gi + 1} de ${pags.length}</span></div></div>`).join('');
   await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-  toast('Abrindo a impressão…'); bt.disabled = false;
+  toast('Abrindo a impressão…'); bt.disabled = false; gerando = false;
   setTimeout(() => window.print(), 300);
 }
 function lista(f) {
@@ -324,13 +327,14 @@ function retro() {
       <td>${l.r ? `<span class="tag ${l.r.situacao === 'OK' ? 'ok' : 'nok'}">${l.r.situacao === 'OK' ? 'Conforme' : 'Não conforme'}</span>` : '<span class="tag pend">Pendente</span>'}</td><td>${l.r ? esc(fmtDH(l.r.data)) : ''}</td><td>${l.r ? esc(l.r.tecnico) : ''}</td><td class="n">${fr.filter(f => f.estacao === l.e.id && f.marca.toLowerCase() === `${l.m.t} (${l.m.sentido.toLowerCase()})`.toLowerCase()).length || ''}</td></tr>`).join('') || '<tr><td colspan="13">Nenhuma estação de retro liberada.</td></tr>'}
     </tbody></table></div><p class="note">O relatório oficial em Excel (mesmo layout da planilha de retro, com o anexo fotográfico) sai do mesmo conjunto de dados.</p></div>`;
   $('retro').querySelectorAll('[data-av]').forEach(b => b.onclick = () => { avalR = b.dataset.av; retro(); });
+  const vista = mapR && mapR._fitOk ? [mapR.getCenter(), mapR.getZoom()] : null; // mantém o zoom do usuário na atualização automática
   if (mapR) { mapR.remove(); mapR = null; }
   mapR = L.map('mapr', { preferCanvas: true });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; colaboradores do OpenStreetMap' }).addTo(mapR);
   const g = [];
   ((D.retro_estacoes || {}).trechos || []).forEach(t => { if (t.g && t.g.length > 1) g.push(L.polyline(t.g, { color: '#FFCC00', weight: 6 }).addTo(mapR).bindTooltip(esc(`${t.serv} · ${t.rod}`))); });
   est.forEach(e => g.push(L.circleMarker([e.lat, e.lon], { radius: 9, color: '#1E1E1E', weight: 2, fillColor: SR[sitE(e)][1], fillOpacity: 1 }).addTo(mapR).bindTooltip(esc(`${e.t.rod} km ${e.km} · ${SR[sitE(e)][0]}`))));
-  mapR._fitB = g.length ? L.featureGroup(g).getBounds() : null; mapR._fitOk = false; setTimeout(() => enquadrar(mapR), 50);
+  mapR._fitB = g.length ? L.featureGroup(g).getBounds() : null; mapR._fitOk = false; if (vista) { mapR.setView(vista[0], vista[1]); mapR._fitOk = true; } setTimeout(() => enquadrar(mapR), 50);
   $('pr-retro').onclick = ev => imprimirRetro(linhas.filter(l => l.r), fr, ev.target);
 }
 async function imprimirRetro(ls, fr, bt) {
