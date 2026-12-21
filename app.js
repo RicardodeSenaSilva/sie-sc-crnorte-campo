@@ -14,6 +14,7 @@ const CFG = window.CFG || {};
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VERSAO_APP = '15 (21/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -517,7 +518,7 @@ function telaEnvios() {
   const urls = [];
   tela.innerHTML = `<div class="pad"><h2 style="margin:0 0 4px;font-size:20px">Envios</h2>
     <p style="margin:0;color:var(--mute)">${n ? `${n} foto(s) guardadas no celular.` : 'Todas as fotos foram enviadas.'}${tem('retro') ? ` ${MED.filter(m => !m.enviado).length} medição(ões) de retro no celular.` : ''} ${CFG.API_URL ? '' : 'Modo demonstração: as fotos ficam só neste celular.'}</p>
-    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="bt pri" id="mandar" ${!n || !navigator.onLine || !CFG.API_URL ? 'disabled' : ''}>Enviar agora</button><button class="bt" id="sair">Trocar usuário</button></div></div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="bt pri" id="mandar" ${!n || !navigator.onLine || !CFG.API_URL ? 'disabled' : ''}>Enviar agora</button><button class="bt" id="sair">Trocar usuário</button></div><p style="margin:10px 0 0;color:var(--mute);font-size:12px">Versão do app: ${VERSAO_APP}</p></div>
     ${fs.map(f => { const u = URL.createObjectURL(f.blob); urls.push(u);
       return `<div class="env"><img src="${u}" alt=""><div><b>${esc(f.rod)} km ${esc(f.km)}</b> · ${esc(f.rotulo)}<small>${esc(f.origem)} · ${fmtData(f.data)}${f.alertas.length ? ' · ' + esc(f.alertas.join('; ')) : ''}</small>${f.erro ? `<small style="color:#B83832">Falhou: ${esc(f.erro)}</small>` : ''}</div>
       <span class="tag ${f.enviado ? 'ok' : f.erro ? 'erro' : 'fila'}">${f.enviado ? 'Enviada' : f.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join('') || '<p class="vazio">Nenhuma foto ainda. Abra um ponto na aba Pontos para começar.</p>'}`;
@@ -764,7 +765,7 @@ async function iniciar() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const tinha = !!navigator.serviceWorker.controller; let recarregou = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregou && !alvo && performance.now() < 20000) { recarregou = true; location.reload(); } }); // versão nova: abre já atualizada
-    navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+    navigator.serviceWorker.register('sw.js').then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // pede ao Android para não apagar as fotos guardadas
   try { await abrirDB(); } catch (e) { tela.innerHTML = '<p class="vazio">Este celular não permitiu guardar dados. Abra o app pelo Chrome atualizado.</p>'; return; }

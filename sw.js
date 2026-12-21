@@ -1,9 +1,10 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v14';
+const VERSAO = 'sie-crnorte-v15';
 const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
-self.addEventListener('install', e => e.waitUntil(caches.open(VERSAO).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())));
+// cache: 'reload' = baixa cada arquivo direto do servidor (sem pegar cópia velha do navegador)
+self.addEventListener('install', e => e.waitUntil(caches.open(VERSAO).then(c => c.addAll(CASCA.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Ao ativar uma versão nova: apaga só a cópia antiga da TELA do app (fotos, medições e pontos ficam no IndexedDB e não são tocados)
 // e recarrega a janela aberta para o usuário já ver a versão nova neste acesso.
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(async ks => {
