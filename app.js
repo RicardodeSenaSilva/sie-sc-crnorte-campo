@@ -14,7 +14,7 @@ const CFG = window.CFG || {};
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '16 (21/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '17 (21/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -33,7 +33,7 @@ function slotsDe(layout) {
 let db;
 function abrirDB() {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open('campo-ct071', 4);
+    const r = indexedDB.open('campo-ct071', 5);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('fotos')) { const f = d.createObjectStore('fotos', { keyPath: 'id' }); f.createIndex('ponto', 'ponto'); }
@@ -41,6 +41,8 @@ function abrirDB() {
       if (!d.objectStoreNames.contains('retro')) d.createObjectStore('retro', { keyPath: 'id' }); // medições de retrorrefletividade
       if (!d.objectStoreNames.contains('extras')) d.createObjectStore('extras', { keyPath: 'id' }); // pontos criados no campo (com ou sem OS)
       if (!d.objectStoreNames.contains('cfg')) d.createObjectStore('cfg', { keyPath: 'k' }); // endereço e token para o envio em segundo plano
+      if (!d.objectStoreNames.contains('pluv')) d.createObjectStore('pluv', { keyPath: 'id' }); // marcações do pluviométrico (v17)
+      if (!d.objectStoreNames.contains('esp')) d.createObjectStore('esp', { keyPath: 'id' }); // medições de espessura com foto (v17)
     };
     r.onsuccess = () => { db = r.result; ok(); };
     r.onerror = () => erro(r.error);
@@ -105,7 +107,7 @@ function situacao(pid, layout) {
   const temA = fs.some(f => f.slot[0] === 'A') || eq.some(k => k[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D') || eq.some(k => k[0] === 'D');
   return temA && temD ? 'ok' : temA ? 'antes' : 'sem';
 }
-async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); contarFila(); }
+async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); PLUV = await todos('pluv'); ESP = await todos('esp'); contarFila(); }
 
 // ---------- utilidades ----------
 function aviso(txt, ms = 4000) { const a = $('#aviso'); a.textContent = txt; a.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => a.hidden = true, ms); }
@@ -135,7 +137,7 @@ function rede() {
   b.textContent = on ? 'Com sinal' : 'Sem sinal'; b.classList.toggle('off', !on);
 }
 function contarFila() {
-  const pend = [...FOTOS.filter(f => !f.enviado).map(f => f.data), ...MED.filter(m => !m.enviado).map(m => m.data), ...EXTRAS.filter(x => !x.enviado).map(x => x.criado)];
+  const pend = [...FOTOS.filter(f => !f.enviado).map(f => f.data), ...MED.filter(m => !m.enviado).map(m => m.data), ...EXTRAS.filter(x => !x.enviado).map(x => x.criado), ...PLUV.filter(x => !x.enviado).map(x => x.criado), ...ESP.filter(x => !x.enviado).map(x => x.criado)];
   const n = pend.length, i = $('#fila');
   i.hidden = !n; i.textContent = n;
   // aviso forte: algo esperando envio há mais de 2 horas
@@ -149,14 +151,18 @@ function pedirSync() { if (!CFG.API_URL || !('serviceWorker' in navigator)) retu
 function guardarCfgEnvio() { if (db && USU && CFG.API_URL) salvar('cfg', { k: 'envio', api: CFG.API_URL, token: USU.token || '', nome: USU.nome }).catch(() => {}); }
 let ultimaAtualizacao = 0;
 async function atualizarPontos() { // OS novas (lista completa) no máximo a cada 5 min; fotos e pontos da equipe a cada 30 s
-  if (!USU || !CFG.API_URL || !navigator.onLine || !(tem('campo') || tem('retro'))) return;
-  if (Date.now() - ultimaAtualizacao > 300000) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); return; }
+  if (!USU || !CFG.API_URL || !navigator.onLine) return;
+  if (Date.now() - ultimaAtualizacao > 300000 && (tem('campo') || tem('retro'))) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); if (!(tem('pluv') || tem('esp'))) return; }
   try {
     const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token }) });
     const j = await r.json();
     if (j.erro === 'sessao') return sessaoVencida();
     if (!j.ok) return;
     let mudou = false;
+    if (Array.isArray(j.perfis) && j.perfis.length && JSON.stringify(j.perfis) !== JSON.stringify(USU.perfis)) { // seção liberada/retirada na planilha de Permissões
+      USU.perfis = j.perfis; try { localStorage.setItem('usu', JSON.stringify(USU)); } catch (e) {} if (ajustarAbas()) return desenhar();
+    }
+    if (guardarEQ(j) && (aba === 'pluv' || aba === 'esp')) mudou = true;
     if (DADOS && j.feitos) {
       const antes = JSON.stringify([DADOS.feitos, DADOS.extras]);
       DADOS.feitos = j.feitos; DADOS.extras = j.extras || [];
@@ -167,7 +173,9 @@ async function atualizarPontos() { // OS novas (lista completa) no máximo a cad
   } catch (e) { /* sem sinal: tenta de novo na próxima */ }
 }
 function redesenharEquipe() { // não redesenha a tela de quem está tirando foto ou digitando
-  if (novoPonto) return;
+  if (novoPonto || folhaAberta) return;
+  if (aba === 'pluv') return desenhar();
+  if (aba === 'esp') { if (!espNova) desenhar(); return; }
   if (aba === 'retro') { if (!estAberta) desenhar(); return; } // na estação aberta não redesenha: pode ter leitura sendo digitada
   if (aba === 'pontos' && !pontoAberto) return desenhar();
   if (aba === 'pontos' && pontoAberto && !tela.querySelector('input:focus,textarea:focus')) return desenhar();
@@ -179,7 +187,8 @@ let enviando = false;
 async function enviar() {
   if (enviando || !navigator.onLine || !USU) return;
   const fila = FOTOS.filter(f => !f.enviado), filaR = MED.filter(m => !m.enviado), filaX = EXTRAS.filter(x => !x.enviado);
-  if (!fila.length && !filaR.length && !filaX.length) return;
+  const filaP = PLUV.filter(x => !x.enviado).sort((a, b) => a.criado.localeCompare(b.criado)), filaE = ESP.filter(x => !x.enviado);
+  if (!fila.length && !filaR.length && !filaX.length && !filaP.length && !filaE.length) return;
   if (!CFG.API_URL) { if (aba === 'envios') desenhar(); return; } // modo demonstração: fica no celular
   enviando = true;
   for (const x of filaX) { // pontos adicionais: o escritório fica sabendo do ponto mesmo antes das fotos
@@ -192,6 +201,29 @@ async function enviar() {
       x.enviado = new Date().toISOString(); x.erro = '';
     } catch (e) { x.erro = String(e.message || e); }
     await salvar('extras', x);
+    if (!navigator.onLine) break;
+  }
+  for (const x of filaP) { // pluviométrico: linhas pequenas, em ordem de marcação
+    try {
+      const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'pluv', token: USU.token || '', id: x.id, data: x.data, rodovia: x.rodovia, km_ini: x.km_ini, km_fim: x.km_fim, turno: x.turno, condicao: x.condicao, mm: x.mm, obs: x.obs, canal: 'APP' }) });
+      const j = await r.json();
+      if (j.erro === 'sessao') { sessaoVencida(); enviando = false; return; }
+      if (!j.ok) throw new Error(j.erro === 'perfil' ? 'sem permissão do pluviométrico' : j.erro || 'recusado');
+      x.enviado = new Date().toISOString(); x.erro = '';
+    } catch (e) { x.erro = String(e.message || e); }
+    await salvar('pluv', x);
+    if (!navigator.onLine) break;
+  }
+  for (const x of filaE) {
+    try {
+      const b64 = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(x.blob); });
+      const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'esp', token: USU.token || '', id: x.id, cod: x.cod, cor: x.cor, elemento: x.elem || '', local: x.loc || '', espessura: x.esp || '', lat: x.lat, lon: x.lon, precisao: x.acc, data_foto: x.data, origem: x.origem, rodovia: x.rod, km: x.km, os: x.os, obs: x.obs, alertas: x.alertas, imagem: b64, canal: 'APP' }) });
+      const j = await r.json();
+      if (j.erro === 'sessao') { sessaoVencida(); enviando = false; return; }
+      if (!j.ok) throw new Error(j.erro === 'perfil' ? 'sem permissão da espessura' : j.erro || 'recusado');
+      x.enviado = new Date().toISOString(); x.erro = '';
+    } catch (e) { x.erro = String(e.message || e); }
+    await salvar('esp', x);
     if (!navigator.onLine) break;
   }
   for (const m of filaR) {
@@ -223,7 +255,7 @@ async function enviar() {
     await salvar('fotos', f);
     if (!navigator.onLine) break;
   }
-  enviando = false; await recarregar(); if (aba === 'envios' || (aba === 'retro' && !estAberta)) desenhar();
+  enviando = false; await recarregar(); if (aba === 'envios' || (aba === 'retro' && !estAberta) || (aba === 'esp' && !espNova) || (aba === 'pluv' && !folhaAberta)) desenhar();
 }
 addEventListener('online', () => { rede(); aviso('Sinal de volta. Enviando as fotos guardadas.'); enviar(); setTimeout(atualizarPontos, 3000); });
 addEventListener('offline', () => { rede(); aviso('Sem sinal. As fotos ficam guardadas no celular.'); });
@@ -250,6 +282,7 @@ async function lerExif(arq) {
 async function recebeu(e) {
   const arq = e.target.files[0]; if (!arq || !alvo) return;
   if (alvo.retro) return recebeuRetro(arq, e);
+  if (alvo.esp) return recebeuEsp(arq, e);
   const { p, slot, origem } = alvo; alvo = null;
   aviso('Guardando a foto…', 2000);
   let lat = null, lon = null, acc = null, data = null; const alertas = [];
@@ -295,7 +328,7 @@ function telaLogin() {
   $('#flog').onsubmit = async e => {
     e.preventDefault();
     const nome = $('#l-nome').value.trim(), codigo = $('#l-cod').value.trim(), bt = e.submitter;
-    if (!CFG.API_URL) { USU = { nome, token: '', expira: Date.now() + 30 * 864e5, perfis: ['campo', 'retro'] }; } // demonstração: vê tudo
+    if (!CFG.API_URL) { USU = { nome, token: '', expira: Date.now() + 30 * 864e5, perfis: ['campo', 'retro', 'pluv', 'esp'] }; } // demonstração: vê tudo
     else {
       if (!navigator.onLine) { aviso('Para entrar pela primeira vez o celular precisa de sinal. Depois funciona sem.'); return; }
       bt.disabled = true; bt.textContent = 'Conferindo…';
@@ -542,7 +575,12 @@ function telaEnvios() {
   if (tem('retro') && MED.length) tela.insertAdjacentHTML('beforeend', '<h3 class="h3">Medições de retro</h3>' + [...MED].sort((a, b) => b.data.localeCompare(a.data)).map(m =>
     `<div class="env"><div class="rv">${esc(Math.round(m.media))}</div><div><b>${esc(m.rodovia)} km ${esc(m.km)}</b> · ${esc(m.marca)}<small>${esc(m.aval)} · ${m.leituras.length} leituras · ${fmtData(m.data)}</small>${m.erro ? `<small style="color:#B83832">Falhou: ${esc(m.erro)}</small>` : ''}</div>
     <span class="tag ${m.enviado ? 'ok' : m.erro ? 'erro' : 'fila'}">${m.enviado ? 'Enviada' : m.erro ? 'Tentar de novo' : 'No celular'}</span></div>`).join(''));
-  $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado)) || !navigator.onLine || !CFG.API_URL;
+  if (ESP.length) tela.insertAdjacentHTML('beforeend', '<h3 class="h3">Controle de espessura</h3>' + [...ESP].sort((a, b) => b.criado.localeCompare(a.criado)).map(x => { const u = URL.createObjectURL(x.blob); urls.push(u);
+    return `<div class="env"><img src="${u}" alt=""><div><b>${esc(nomeRod(x.rod))} km ${esc(x.km || '—')}</b> · ${esc(x.cod)} · ${esc(x.cor)} · ${esc(x.elem || '')} · ${esc(x.loc || '')}<small>${esc(x.os ? 'OS ' + x.os : 'Sem OS')} · ${fmtData(x.data)}${x.alertas.length ? ' · ' + esc(x.alertas.join('; ')) : ''}</small>${x.erro ? `<small style="color:#B83832">Falhou: ${esc(x.erro)}</small>` : ''}</div>
+    <span class="tag ${x.enviado ? 'ok' : x.erro ? 'erro' : 'fila'}">${x.enviado ? 'Enviada' : x.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join(''));
+  if (PLUV.length) { const np = PLUV.filter(x => !x.enviado), er = np.find(x => x.erro);
+    tela.insertAdjacentHTML('beforeend', `<h3 class="h3">Pluviométrico</h3><div class="env"><div class="rv">${PLUV.length}</div><div><b>${PLUV.length} marcação(ões) de tempo</b><small>${np.length ? np.length + ' ainda no celular' : 'Todas enviadas'}</small>${er ? `<small style="color:#B83832">Falhou: ${esc(er.erro)}</small>` : ''}</div><span class="tag ${np.length ? (er ? 'erro' : 'fila') : 'ok'}">${np.length ? (er ? 'Tentar de novo' : 'No celular') : 'Enviadas'}</span></div>`); }
+  $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado) || PLUV.some(x => !x.enviado) || ESP.some(x => !x.enviado)) || !navigator.onLine || !CFG.API_URL;
   $('#mandar').onclick = enviar;
   $('#sair').onclick = () => { limparLocal(); USU = null; telaLogin(); };
 }
@@ -719,6 +757,239 @@ async function recebeuRetro(arq, ev) {
   aviso(alertas.length ? 'Foto guardada com alerta: ' + alertas.join('; ') : 'Foto da medição guardada.', 4000);
   enviar();
 }
+// ---------- Pluviométrico e Controle de Espessura (seções próprias na planilha de Permissões) ----------
+// Pluviométrico: um bloco por rodovia (das OS ou inserido pelo encarregado); cada toque num turno vira uma linha enviada ao servidor.
+// Regras combinadas com a medição: vale a marcação mais recente de cada pessoa; entre equipes vale o MELHOR tempo (Ricardo 21/12); vazio = turno limpo.
+let PLUV = [], ESP = []; // lançamentos guardados neste celular (IndexedDB)
+let EQ = { pluv: [], esp: [], blocos: [] }; // o que a equipe já mandou e os blocos das OS (vem do servidor)
+try { EQ = Object.assign(EQ, JSON.parse(localStorage.getItem('eq_pe') || '{}')); } catch (e) {}
+function guardarEQ(j) {
+  let mudou = false;
+  ['pluv', 'esp', 'blocos'].forEach(k => { if (Array.isArray(j[k]) && JSON.stringify(j[k]) !== JSON.stringify(EQ[k])) { EQ[k] = j[k]; mudou = true; } });
+  if (mudou) try { localStorage.setItem('eq_pe', JSON.stringify(EQ)); } catch (e) {}
+  return mudou;
+}
+const MAT_ESP = [ // mesma tabela do servidor (itens 01.02 do contrato; espessura do edital)
+  ['5213356', 'Pintura de faixa com tinta acrílica', '0,6'], ['CPU167901', 'Pintura de faixa com termoplástico por aspersão', '1,5'],
+  ['CPU167902', 'Pintura de faixa com plástico a frio tricomponente por aspersão', '0,6'], ['CPU167909', 'Pintura de faixa com plástico a frio tricomponente por aspersão, com elemento cerâmico', '1,0'],
+  ['CPU167933', 'Termoplástico em alto relevo tipo I por extrusão (relevo duplo com base)', ''], ['5213412', 'Plástico a frio bicomponente por dispersão (estrutura)', ''],
+  ['5213405', 'Setas e zebrados com tinta acrílica', '0,6'], ['5213409', 'Setas e zebrados com termoplástico por extrusão', '3,0'],
+  ['CPU167953', 'Setas e zebrados com plástico a frio bicomponente por extrusão', ''], ['5214000', 'Termoplástico pré-formado', '2,0']];
+const matDe = c => MAT_ESP.find(m => m[0] === c);
+const espTxt = (m, dig) => m && m[2] ? m[2] + ' mm' : dig ? String(dig).replace('.', ',') + ' mm (digitada)' : 'digitar';
+const ELEMENTOS = ['Eixo', 'Bordo', 'Legenda', 'Seta', 'Zebrado', 'Outro'], LOCAIS = ['LD', 'LE', 'Eixo', 'Rotatória', 'Acostamento', 'Outro'];
+const ISO = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const hojeISO = () => ISO(new Date());
+const dmyISO = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(s || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(s || '').slice(0, 10); };
+const ddmm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+const SEM = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+const TURNOS = [['MANHA', 'Manhã'], ['TARDE', 'Tarde'], ['NOITE', 'Noite']];
+const COND = { B: 'Bom', IN: 'Instável', C: 'Chuvoso', IM: 'Impraticável' }, RANK = { B: 1, IN: 2, C: 3, IM: 4 };
+const kmNum = s => { const m = /^(\d+)\+(\d{1,3})$/.exec(String(s || '').trim()); return m ? +m[1] + (+m[2]) / 1000 : parseFloat(String(s || '').replace(',', '.')); };
+const fmtKmFaixa = (a, b) => isFinite(a) && isFinite(b) && a !== '' && b !== '' ? `km ${String(a).replace('.', ',')} a ${String(b).replace('.', ',')}` : '';
+// Medições: a 1ª vem do config (15 a 31/12/2026); as seguintes vão do dia seguinte ao fim da anterior até o fim do mês
+function periodos() {
+  const out = (CFG.MEDICOES || [{ n: 1, ini: '2026-12-15', fim: '2026-12-31' }]).map(p => ({ ...p })), hoje = hojeISO();
+  let u = out[out.length - 1];
+  while (u.fim < hoje && out.length < 120) { const f = new Date(u.fim + 'T12:00:00'); f.setDate(f.getDate() + 1); u = { n: u.n + 1, ini: ISO(f), fim: ISO(new Date(f.getFullYear(), f.getMonth() + 1, 0)) }; out.push(u); }
+  return out;
+}
+function diasDe(p) { const out = []; const d = new Date(p.ini + 'T12:00:00'); while (ISO(d) <= p.fim) { out.push(ISO(d)); d.setDate(d.getDate() + 1); } return out; }
+let perSel = null; // medição escolhida na tela do pluviométrico
+const insLista = k => { try { return JSON.parse(localStorage.getItem('ins_' + k) || '[]'); } catch (e) { return []; } };
+const insAdd = (k, rod) => { const l = insLista(k); if (!l.includes(rod)) { l.push(rod); try { localStorage.setItem('ins_' + k, JSON.stringify(l)); } catch (e) {} } };
+async function rodoviasCRNOR() { const k = await carregarKm(); return [...new Set(k.t.map(t => t.r))].sort((a, b) => nomeRod(a).localeCompare(nomeRod(b), 'pt-BR', { numeric: true })); }
+function caixaInserir(k, jaTem) {
+  const box = document.createElement('div'); box.className = 'ins';
+  box.innerHTML = `<b>Inserir rodovia</b><p>Para serviço sem OS (emergencial). O bloco entra abaixo do último.</p><div class="flt"><select aria-label="Rodovia"><option value="">Escolha a rodovia…</option></select><button class="bt pri" type="button">+ Inserir rodovia</button></div>`;
+  rodoviasCRNOR().then(rs => { box.querySelector('select').insertAdjacentHTML('beforeend', rs.filter(r => !jaTem.includes(r)).map(r => `<option value="${esc(r)}">${esc(nomeRod(r))}</option>`).join('')); });
+  box.querySelector('button').onclick = () => { const r = box.querySelector('select').value; if (!r) { aviso('Escolha a rodovia.'); return; } insAdd(k, r); desenhar(); setTimeout(() => { const b = tela.querySelector(`[data-rod="${CSS.escape(r)}"]`); if (b) b.scrollIntoView({ block: 'center' }); }, 50); };
+  return box;
+}
+// ----- pluviométrico -----
+function blocosPluv() {
+  const m = new Map();
+  EQ.blocos.forEach(b => { const x = m.get(b.rod) || { rod: b.rod, ki: Infinity, kf: -Infinity, os: [] };
+    if (isFinite(+b.ki) && b.ki !== '') x.ki = Math.min(x.ki, +b.ki); if (isFinite(+b.kf) && b.kf !== '') x.kf = Math.max(x.kf, +b.kf); if (!x.os.includes(b.os)) x.os.push(b.os); m.set(b.rod, x); });
+  [...EQ.pluv.map(r => r.rod), ...PLUV.map(r => r.rodovia), ...insLista('pluv')].forEach(r => { if (r && !m.has(r)) m.set(r, { rod: r, ki: '', kf: '', os: [] }); });
+  return [...m.values()].map(x => ({ ...x, ki: isFinite(x.ki) ? x.ki : '', kf: isFinite(x.kf) ? x.kf : '' }));
+}
+function gradePluv(rod) { // { 'data|turno': { cond, mm, quem: [...], local } } e minhas marcações
+  const rows = EQ.pluv.filter(r => r.rod === rod).map(r => ({ data: dmyISO(r.data), turno: r.turno, cond: r.cond, mm: r.mm, por: r.por, id: r.id }));
+  const ids = new Set(rows.map(r => r.id));
+  PLUV.filter(x => x.rodovia === rod && !ids.has(x.id)).sort((a, b) => a.criado.localeCompare(b.criado))
+    .forEach(x => rows.push({ data: x.data, turno: x.turno, cond: x.condicao, mm: x.mm, por: USU.nome, id: x.id, local: !x.enviado }));
+  const ult = {}; rows.forEach(r => { ult[r.data + '|' + r.turno + '|' + r.por] = r; });
+  const g = {}, meu = {};
+  Object.values(ult).forEach(r => {
+    const k = r.data + '|' + r.turno; if (r.por === USU.nome) meu[k] = r;
+    if (!r.cond || !RANK[r.cond]) return;
+    const temMm = r.mm !== '' && r.mm != null;
+    const c = g[k] || (g[k] = { cond: r.cond, mm: temMm ? +r.mm : '', quem: [], local: false });
+    // entre equipes diferentes vale o MELHOR cenário (Ricardo 21/12); a chuva acompanha o lançamento escolhido
+    if (RANK[r.cond] < RANK[c.cond]) { c.cond = r.cond; c.mm = temMm ? +r.mm : ''; }
+    else if (RANK[r.cond] === RANK[c.cond] && temMm && (c.mm === '' || +r.mm < +c.mm)) c.mm = +r.mm;
+    c.quem.push(`${r.por}: ${r.cond}`); if (r.local) c.local = true;
+  });
+  return { g, meu };
+}
+function telaPluv() {
+  const ps = periodos(), hoje = hojeISO();
+  if (!perSel || !ps.some(p => p.n === perSel)) perSel = (ps.find(p => p.ini <= hoje && hoje <= p.fim) || ps[ps.length - 1]).n;
+  const p = ps.find(x => x.n === perSel), dias = diasDe(p), bs = blocosPluv();
+  const cab = `<tr><th class="k">DIA</th>${dias.map(d => `<th class="${d === hoje ? 'hj' : ''}">${+d.slice(8)}<small>${SEM[new Date(d + 'T12:00:00').getDay()]}</small></th>`).join('')}</tr>`;
+  tela.innerHTML = `<div class="t2"><h2>Pluviométrico</h2><p>Um bloco por rodovia. Vá marcando o tempo de cada turno no dia da execução. Turno sem marcação: o escritório preenche pelo RDO.</p>
+    <label class="per">Medição<select id="pv-per">${ps.map(x => `<option value="${x.n}"${x.n === perSel ? ' selected' : ''}>Medição ${String(x.n).padStart(2, '0')} · ${ddmm(x.ini)} a ${ddmm(x.fim)}</option>`).join('')}</select></label></div>
+    <div class="lg">${Object.entries(COND).map(([k, t]) => `<span><i class="${k}">${k}</i>${t}</span>`).join('')}</div>
+    ${bs.map(b => { const { g } = gradePluv(b.rod);
+      return `<div class="blk" data-rod="${esc(b.rod)}"><div class="bh"><b>${esc(nomeRod(b.rod))}</b><span>${esc([fmtKmFaixa(b.ki, b.kf), b.os.length ? 'OS ' + b.os.join(', ') : 'Sem OS'].filter(Boolean).join(' · '))}</span></div>
+      <div class="tw"><table>${cab}${TURNOS.map(([t, tn]) => `<tr><td class="k">${tn}</td>${dias.map(d => { const c = g[d + '|' + t], fu = d > hoje;
+        return `<td class="${c ? c.cond : ''}${d === hoje ? ' hj' : ''}${fu ? ' fu' : ''}${c && c.local ? ' lc' : ''}"${fu ? '' : ` data-d="${d}" data-t="${t}" role="button" tabindex="0" aria-label="${tn} ${ddmm(d)}${c ? ': ' + COND[c.cond] : ''}"`}>${c ? c.cond + (c.mm !== '' ? `<small>${String(c.mm).replace('.', ',')}</small>` : '') : ''}</td>`; }).join('')}</tr>`).join('')}</table></div>
+      <p class="bn">Toque no turno do dia para marcar. Ponto amarelo no canto = ainda no celular.</p></div>`; }).join('') || '<p class="vazio">Nenhuma OS com rodovia ainda. Use Inserir rodovia abaixo.</p>'}`;
+  tela.appendChild(caixaInserir('pluv', bs.map(b => b.rod)));
+  $('#pv-per').onchange = e => { perSel = +e.target.value; telaPluv(); };
+  tela.querySelectorAll('td[data-d]').forEach(td => { const ab = () => folhaPluv(bs.find(b => b.rod === td.closest('.blk').dataset.rod), td.dataset.d, td.dataset.t);
+    td.onclick = ab; td.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ab(); } }; });
+  const h = tela.querySelector('th.hj'); if (h) tela.querySelectorAll('.tw').forEach(w => { w.scrollLeft = Math.max(0, h.offsetLeft - 120); });
+}
+let folhaAberta = false;
+function folhaPluv(b, d, t) {
+  const { g, meu } = gradePluv(b.rod), k = d + '|' + t, mine = meu[k], c = g[k], outros = c ? c.quem.filter(q => !q.startsWith(USU.nome + ':')) : [];
+  let sel = mine && mine.cond || '';
+  const v = document.createElement('div'); v.className = 'vel';
+  const f = document.createElement('div'); f.className = 'sheet'; f.setAttribute('role', 'dialog'); f.setAttribute('aria-modal', 'true');
+  f.innerHTML = `<h3>${esc(nomeRod(b.rod))} · ${ddmm(d)} (${SEM[new Date(d + 'T12:00:00').getDay()].toLowerCase()}) · ${TURNOS.find(x => x[0] === t)[1]}</h3>
+    <p>Como estava o tempo neste turno?${outros.length ? ` Equipe: ${esc(outros.join(', '))}.` : ''}</p>
+    <div class="op">${Object.entries(COND).map(([k2, tx2]) => `<button type="button" class="${k2}${k2 === sel ? ' s' : ''}" data-c="${k2}">${k2}<span>${tx2}</span></button>`).join('')}</div>
+    <label class="mm">Chuva (mm), se souber<input id="pv-mm" type="text" inputmode="decimal" value="${mine && mine.mm !== '' && mine.mm != null ? String(mine.mm).replace('.', ',') : ''}"></label>
+    <div class="sb"><button type="button" class="bt" id="pv-limpa">Limpar</button><button type="button" class="bt pri" id="pv-ok">Salvar</button></div>`;
+  document.body.append(v, f); folhaAberta = true;
+  const fecha = () => { v.remove(); f.remove(); folhaAberta = false; };
+  v.onclick = fecha;
+  f.querySelectorAll('.op button').forEach(bt => bt.onclick = () => { sel = bt.dataset.c; f.querySelectorAll('.op button').forEach(x => x.classList.toggle('s', x === bt)); });
+  const grava = async cond => {
+    const t1 = $('#pv-mm').value.trim().replace(',', '.'), mm = t1 === '' ? '' : +t1;
+    if (cond && mm !== '' && !(mm >= 0 && mm <= 500)) { aviso('Chuva em mm: número entre 0 e 500.'); return; }
+    if (!cond && !mine) { fecha(); return; }
+    await salvar('pluv', { id: uuid(), data: d, rodovia: b.rod, km_ini: b.ki, km_fim: b.kf, turno: t, condicao: cond, mm: cond ? mm : '', obs: '', criado: new Date().toISOString(), por: USU.nome, enviado: '', erro: '' });
+    await recarregar(); fecha(); telaPluv(); aviso(cond ? `${COND[cond]} marcado.` : 'Marcação limpa.', 2500); enviar();
+  };
+  $('#pv-ok').onclick = () => { if (!sel) { aviso('Escolha B, IN, C ou IM.'); return; } grava(sel); };
+  $('#pv-limpa').onclick = () => grava('');
+  f.querySelector('.op button').focus();
+}
+// ----- controle de espessura -----
+function blocosEsp() {
+  const bs = EQ.blocos.map(b => ({ k: 'os|' + b.os + '|' + b.item, rod: b.rod, ki: +b.ki, kf: +b.kf, os: b.os, serv: b.serv }));
+  const add = r => { if (r && !bs.some(b => b.k === 'ins|' + r)) bs.push({ k: 'ins|' + r, rod: r, ki: '', kf: '', os: '', serv: '' }); };
+  insLista('esp').forEach(add);
+  [...EQ.esp, ...ESP.map(e => ({ rod: e.rod, os: e.os, km: e.km, bloco: e.bloco }))].forEach(e => { if (!blocoDaMed(e, bs)) add(e.rod); });
+  return bs;
+}
+function blocoDaMed(e, bs) {
+  if (e.bloco && bs.some(b => b.k === e.bloco)) return e.bloco;
+  const km = kmNum(e.km), c = bs.filter(b => b.rod === e.rod && (b.os || '') === (e.os || ''));
+  const b = c.find(x => isFinite(km) && x.ki !== '' && km >= x.ki - 0.5 && km <= x.kf + 0.5) || c[0];
+  return b ? b.k : null;
+}
+function medsEsp() { // locais (com foto) + equipe (sem repetir o que este celular já tem)
+  const ids = new Set(ESP.map(e => e.id));
+  return [...ESP.map(e => ({ ...e, local: true })), ...EQ.esp.filter(e => !ids.has(e.id)).map(e => ({ id: e.id, rod: e.rod, km: e.km, os: e.os, cod: e.cod, cor: e.cor, elem: e.elem, loc: e.local, esp: e.esp, data: dmyISO(e.data), por: e.por, url: e.url }))];
+}
+let espNova = null; // formulário de nova medição aberto
+function telaEsp() {
+  const bs = blocosEsp(), ms = medsEsp(), urls = [];
+  ms.forEach(m => { m._b = blocoDaMed(m, bs); });
+  tela.innerHTML = `<div class="t2"><h2>Controle de Espessura</h2><p>Os blocos das OS já vêm prontos. Para serviço emergencial sem OS, use Inserir rodovia.</p></div>
+    ${bs.map(b => { const lst = ms.filter(m => m._b === b.k).sort((x, y) => String(y.data).localeCompare(String(x.data)));
+      return `<div class="bk" data-rod="${esc(b.rod)}"><div class="bh"><b>${esc(nomeRod(b.rod))}${b.ki !== '' ? ' · ' + esc(fmtKmFaixa(b.ki, b.kf)) : ''}</b><span>${esc(b.os ? 'OS ' + b.os + (b.serv ? ' · ' + b.serv.toLowerCase() : '') : 'Sem OS · emergencial')}</span></div>
+      ${lst.map(m => { const mt = matDe(m.cod); let im = '<div class="im eq" aria-hidden="true"></div>';
+        if (m.local && m.blob) { const u = URL.createObjectURL(m.blob); urls.push(u); im = `<button type="button" class="im" style="background-image:url('${u}')" data-u="${u}" aria-label="Ver foto"></button>`; }
+        else if (m.url) im = `<a class="im eq" href="${esc(m.url)}" target="_blank" rel="noopener" aria-label="Abrir foto no Drive"></a>`;
+        return `<div class="r">${im}<div><b>km ${esc(m.km || '—')} · ${esc(m.cor)}${m.elem ? ' · ' + esc(m.elem) : ''}${m.loc ? ' · ' + esc(m.loc) : ''}</b><small>${esc(m.cod)} · ${esc(mt ? mt[1].toLowerCase() : '')} · ${esc(mt && mt[2] ? espTxt(mt) : m.esp ? String(m.esp).replace('.', ',') + ' mm' : '')} · ${m.data ? esc(ddmm(String(m.data).slice(0, 10))) : ''} ${esc(m.por || '')}</small>${m.erro ? `<small style="color:#B83832">Falhou: ${esc(m.erro)}</small>` : ''}</div>
+        <span class="tag ${m.local ? (m.enviado ? 'ok' : m.erro ? 'erro' : 'fila') : 'ok'}">${m.local ? (m.enviado ? 'Enviado' : m.erro ? 'Tentar de novo' : 'No celular') : 'Enviado'}</span></div>`; }).join('') || '<p class="nada">Nenhuma medição ainda.</p>'}
+      <button class="bt pri add" type="button" data-b="${esc(b.k)}">+ Nova medição de espessura</button></div>`; }).join('') || '<p class="vazio">Nenhuma OS ainda. Use Inserir rodovia abaixo.</p>'}`;
+  tela.appendChild(caixaInserir('esp', bs.filter(b => !b.os).map(b => b.rod)));
+  tela.querySelectorAll('.add').forEach(bt => bt.onclick = () => { const b = bs.find(x => x.k === bt.dataset.b); espNova = { b, foto: null, cod: '', cor: '', outra: '', elem: '', elemOutro: '', local: '', localOutro: '', esp: '', obs: '' }; telaEspNova(); tela.scrollTop = 0; });
+  tela.querySelectorAll('.r button.im').forEach(bt => bt.onclick = () => verFoto('Espessura', bt.dataset.u));
+}
+function telaEspNova() {
+  const n = espNova, b = n.b, ft = n.foto, mt = matDe(n.cod);
+  const CORES = [['Branco', '#fff'], ['Amarelo', '#FFF3B0'], ['Vermelho', '#F6D6D4'], ['Azul', '#D6E2F6'], ['Outras', '#fff']];
+  if (n._u) URL.revokeObjectURL(n._u); n._u = ft ? URL.createObjectURL(ft.blob) : '';
+  tela.innerHTML = `<div class="f card"><div><h2>Nova medição de espessura</h2><p class="sub">Foto do paquímetro sobre a sinalização. Data, coordenadas, rodovia e km entram sozinhos pela foto.</p></div>
+    <div class="lb">Foto da medição<div class="foto"><button type="button" class="im" id="e-ver" ${ft ? `style="background-image:url('${n._u}')"` : 'disabled'} aria-label="${ft ? 'Ver foto' : 'Sem foto'}">${ft ? '' : 'Sem foto'}</button><div class="bts"><button type="button" id="e-cam">Câmera</button><button type="button" id="e-gal">Galeria</button>
+      ${ft ? `<dl class="auto"><dt>Data</dt><dd>${esc(fmtData(ft.data))}</dd><dt>Latitude</dt><dd>${coord(ft.lat)}</dd><dt>Longitude</dt><dd>${coord(ft.lon)}</dd><dt>Rodovia</dt><dd>${esc(nomeRod(ft.rod || '—'))}</dd><dt>KM</dt><dd>${esc(ft.km || '—')}</dd>${ft.alertas.length ? `<span class="al">${esc(ft.alertas.join('; '))}</span>` : '<span class="ok">GPS da foto conferido</span>'}</dl>` : ''}</div></div></div>
+    <div class="lb">Material aplicado<button type="button" class="mat" id="e-mat">${mt ? `<span class="c">${esc(mt[0])}</span><span>${esc(mt[1])}</span><span class="e">${mt[2] ? esc(mt[2]) + ' mm' : '<span class="q">digitar</span>'}<small>do contrato</small></span>` : '<span class="c">Cód.</span><span>Toque para escolher o material</span><span class="e">mm<small>do contrato</small></span>'}</button></div>
+    ${mt && !mt[2] ? `<label>Espessura do contrato (mm)<input id="e-esp" inputmode="decimal" maxlength="5" placeholder="Ex.: 3,0" value="${esc(n.esp)}"><small class="sub">Este material não tem espessura no edital. Digite a combinada até a fiscalização definir.</small></label>` : ''}
+    <div class="lb">Bloco<div class="mat um"><span><b>${esc(nomeRod(b.rod))}${b.ki !== '' ? ' · ' + esc(fmtKmFaixa(b.ki, b.kf)) : ''}</b> · ${esc(b.os ? 'OS ' + b.os : 'Sem OS')}</span></div></div>
+    <div class="lb">Cor<div class="cor5">${CORES.map(([c, bg]) => `<button type="button" data-c="${c}" style="background:${bg}"${n.cor === c ? ' class="s"' : ''}>${c}</button>`).join('')}</div>
+      <div class="outra"${n.cor === 'Outras' ? '' : ' hidden'}><input id="e-outra" maxlength="22" placeholder="Digite a cor" value="${esc(n.outra)}"></div></div>
+    ${[['Elemento', 'elem', ELEMENTOS, 'Digite o elemento'], ['Local', 'local', LOCAIS, 'Digite o local']].map(([t, f, ops, ph]) => `<div class="lb">${t}<div class="ops6" data-f="${f}">${ops.map(o => `<button type="button" data-v="${o}"${n[f] === o ? ' class="s"' : ''}>${o}</button>`).join('')}</div>
+      <div class="outra"${n[f] === 'Outro' ? '' : ' hidden'}><input id="e-${f}-o" maxlength="30" placeholder="${ph}" value="${esc(n[f + 'Outro'])}"></div></div>`).join('')}
+    <label>Observação<textarea id="e-obs" rows="2" maxlength="200" placeholder="Opcional">${esc(n.obs)}</textarea></label>
+    <div class="two"><button type="button" class="bt" id="e-volta">Cancelar</button><button type="button" class="bt pri" id="e-salva">Salvar no celular e enviar</button></div></div>`;
+  const lerCampos = () => { n.outra = $('#e-outra').value; n.obs = $('#e-obs').value; n.elemOutro = $('#e-elem-o').value; n.localOutro = $('#e-local-o').value; if ($('#e-esp')) n.esp = $('#e-esp').value; };
+  $('#e-cam').onclick = () => { lerCampos(); alvo = { esp: true, origem: 'Câmera' }; const i = $('#in-cam'); i.value = ''; i.click(); };
+  $('#e-gal').onclick = () => { lerCampos(); alvo = { esp: true, origem: 'Galeria' }; const i = $('#in-gal'); i.value = ''; i.click(); };
+  if (ft) $('#e-ver').onclick = () => verFoto('Espessura', n._u);
+  $('#e-mat').onclick = () => { lerCampos(); folhaMaterial(); };
+  tela.querySelectorAll('.cor5 button').forEach(bt => bt.onclick = () => { lerCampos(); n.cor = bt.dataset.c; tela.querySelectorAll('.cor5 button').forEach(x => x.classList.toggle('s', x === bt)); tela.querySelector('.outra').hidden = n.cor !== 'Outras'; if (n.cor === 'Outras') $('#e-outra').focus(); });
+  tela.querySelectorAll('.ops6').forEach(g => g.querySelectorAll('button').forEach(bt => bt.onclick = () => { lerCampos(); const f = g.dataset.f; n[f] = bt.dataset.v;
+    g.querySelectorAll('button').forEach(x => x.classList.toggle('s', x === bt)); const o = g.nextElementSibling; o.hidden = n[f] !== 'Outro'; if (!o.hidden) o.querySelector('input').focus(); }));
+  $('#e-volta').onclick = () => { espNova = null; telaEsp(); };
+  $('#e-salva').onclick = async () => {
+    lerCampos();
+    const cor = n.cor === 'Outras' ? n.outra.trim() : n.cor;
+    if (!ft) { aviso('Tire a foto do paquímetro (Câmera ou Galeria).'); return; }
+    if (!n.cod) { aviso('Escolha o material aplicado.'); return; }
+    if (!cor) { aviso(n.cor === 'Outras' ? 'Digite a cor.' : 'Escolha a cor.'); return; }
+    let esp = '';
+    if (!mt[2]) { const e = parseFloat(String(n.esp).replace(',', '.')); if (!(e > 0 && e <= 20)) { aviso('Digite a espessura do contrato em mm (ex.: 3,0).'); return; } esp = String(e); }
+    const elem = n.elem === 'Outro' ? n.elemOutro.trim() : n.elem, local = n.local === 'Outro' ? n.localOutro.trim() : n.local;
+    if (!elem) { aviso(n.elem === 'Outro' ? 'Digite o elemento.' : 'Escolha o elemento.'); return; }
+    if (!local) { aviso(n.local === 'Outro' ? 'Digite o local.' : 'Escolha o local.'); return; }
+    await salvar('esp', { id: uuid(), bloco: b.k, os: b.os || '', rod: ft.rod || b.rod, km: ft.km || '', lat: ft.lat, lon: ft.lon, acc: ft.acc, data: ft.data, origem: ft.origem, alertas: ft.alertas,
+      cod: n.cod, cor: n.cor === 'Outras' ? 'Outras: ' + cor : cor, elem: n.elem === 'Outro' ? 'Outro: ' + elem : elem, loc: n.local === 'Outro' ? 'Outro: ' + local : local, esp, obs: n.obs.trim(), blob: ft.blob, criado: new Date().toISOString(), por: USU.nome, enviado: '', erro: '' });
+    if (n._u) URL.revokeObjectURL(n._u);
+    espNova = null; await recarregar(); telaEsp(); aviso(navigator.onLine && CFG.API_URL ? 'Medição guardada. Enviando.' : 'Medição guardada no celular.'); enviar();
+  };
+}
+function folhaMaterial() {
+  const v = document.createElement('div'); v.className = 'vel';
+  const f = document.createElement('div'); f.className = 'sheet alta'; f.setAttribute('role', 'dialog'); f.setAttribute('aria-modal', 'true');
+  f.innerHTML = `<h3>Material aplicado</h3><p>Espessura do contrato à direita.</p><div class="lh"><span>CÓD. AUXILIAR</span><span>MATERIAL</span><span style="text-align:right">ESP.</span></div>
+    ${MAT_ESP.map(m => `<button type="button" class="li${m[0] === espNova.cod ? ' s' : ''}" data-c="${m[0]}"><span class="c">${m[0]}</span><span>${esc(m[1])}</span><span class="e${m[2] ? '' : ' q'}">${m[2] ? m[2] + ' mm' : 'digitar'}</span></button>`).join('')}`;
+  document.body.append(v, f);
+  const fecha = () => { v.remove(); f.remove(); };
+  v.onclick = fecha;
+  f.querySelectorAll('.li').forEach(bt => bt.onclick = () => { espNova.cod = bt.dataset.c; fecha(); telaEspNova(); });
+  const s = f.querySelector('.li.s') || f.querySelector('.li'); s.focus();
+}
+async function recebeuEsp(arq, ev) {
+  const { origem } = alvo; alvo = null; if (!espNova) return;
+  aviso('Lendo a foto…', 2000);
+  let lat = null, lon = null, acc = null, data = null; const alertas = [];
+  if (origem === 'Galeria') {
+    const ex = await lerExif(arq); lat = ex.lat; lon = ex.lon; data = ex.data;
+    if (lat == null) alertas.push('Foto da galeria sem GPS');
+    if (!data) { alertas.push('Foto da galeria sem data'); data = new Date(arq.lastModified || Date.now()).toISOString(); }
+  } else {
+    const g = await alvo_gps(ev); data = new Date().toISOString();
+    if (g) { lat = g.lat; lon = g.lon; acc = g.acc; } else alertas.push('GPS indisponível na hora da foto');
+  }
+  let rod = '', km = '';
+  if (lat != null) {
+    await carregarKm(); const k = kmDe(lat, lon, 500);
+    if (k) { rod = k.rod; km = fmtKm(k.km); const b = espNova.b;
+      if (rod !== b.rod) alertas.push(`Foto na ${nomeRod(rod)}, bloco é ${nomeRod(b.rod)}`);
+      else if (b.ki !== '' && (k.km < b.ki - 0.5 || k.km > b.kf + 0.5)) alertas.push('Foto fora do trecho da OS'); }
+    else alertas.push('Foto longe das rodovias da CRNOR');
+  }
+  const blob = await reduzir(arq);
+  espNova.foto = { blob, data, lat, lon, acc, origem, alertas, rod, km };
+  if (aba === 'esp') telaEspNova();
+}
 function sessaoVencida() {
   USU = null; limparLocal();
   aviso('Seu acesso venceu ou foi bloqueado pelo escritório. Entre de novo; as fotos guardadas continuam no celular.', 7000);
@@ -730,9 +1001,11 @@ function desenhar() {
   if (aba === 'pontos') novoPonto ? telaNovo() : pontoAberto ? telaPonto() : telaPontos();
   else if (aba === 'mapa') telaMapa();
   else if (aba === 'retro') estAberta ? telaEstacao() : telaRetro();
+  else if (aba === 'pluv') telaPluv();
+  else if (aba === 'esp') espNova ? telaEspNova() : telaEsp();
   else telaEnvios();
 }
-document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { aba = b.dataset.a; if (aba !== 'pontos') { pontoAberto = null; novoPonto = null; } if (aba !== 'retro') estAberta = null; marcarAba(); desenhar(); });
+document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { aba = b.dataset.a; if (aba !== 'pontos') { pontoAberto = null; novoPonto = null; } if (aba !== 'retro') estAberta = null; if (aba !== 'esp') espNova = null; marcarAba(); desenhar(); });
 
 async function carregarPontos() {
   if (!CFG.API_URL) { DADOS = await (await fetch('dados/exemplo.json')).json(); return true; }
@@ -759,20 +1032,26 @@ async function carregarRetro() {
   try { RETRO = JSON.parse(localStorage.getItem('retro') || 'null'); } catch (e) { RETRO = null; }
   return true;
 }
-function limparLocal() { try { ['usu', 'pontos', 'retro'].forEach(k => localStorage.removeItem(k)); } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
+function limparLocal() { try { ['usu', 'pontos', 'retro', 'eq_pe'].forEach(k => localStorage.removeItem(k)); EQ = { pluv: [], esp: [], blocos: [] }; } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
+// Abas conforme o perfil do cadastro (o servidor também confere cada pedido). Devolve true se a aba atual mudou.
+function ajustarAbas() {
+  const ve = a => a === 'envios' || (a === 'retro' ? tem('retro') : a === 'pluv' ? tem('pluv') : a === 'esp' ? tem('esp') : tem('campo'));
+  document.querySelectorAll('.abas button').forEach(b => { b.hidden = !ve(b.dataset.a); });
+  const antes = aba;
+  if (!ve(aba)) aba = ['pontos', 'retro', 'esp', 'pluv', 'envios'].find(ve);
+  marcarAba();
+  return aba !== antes;
+}
 async function iniciar() {
   $('#abas').hidden = false; $('#quem').textContent = USU.nome;
   // abas conforme o perfil do cadastro (o servidor também confere cada pedido)
-  document.querySelectorAll('.abas button').forEach(b => { b.hidden = b.dataset.a === 'retro' ? !tem('retro') : (b.dataset.a !== 'envios' && !tem('campo')); });
-  if (!tem('campo') && aba !== 'retro' && aba !== 'envios') aba = 'retro';
-  if (aba === 'retro' && !tem('retro')) aba = 'pontos';
-  marcarAba();
+  ajustarAbas();
   if (tem('campo')) { if (!(await carregarPontos())) return; } else DADOS = { os: [] };
   if (!(await carregarRetro())) return;
-  if (aba === 'retro' && !tem('retro')) { aba = 'pontos'; marcarAba(); }
-  document.querySelector('.abas [data-a="retro"]').hidden = !tem('retro');
+  ajustarAbas();
   ultimaAtualizacao = Date.now(); guardarCfgEnvio();
   await recarregar(); desenhar(); enviar();
+  if (CFG.API_URL) setTimeout(atualizarPontos, 1500); // seções novas da planilha de Permissões, blocos das OS e lançamentos da equipe
 }
 (async () => {
   rede();

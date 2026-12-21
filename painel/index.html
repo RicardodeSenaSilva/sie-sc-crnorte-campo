@@ -5,7 +5,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>SIE CRNORTE · Painel</title>
+<title>Painel · SIE CRNORTE</title>
+<meta property="og:title" content="Painel · SIE CRNORTE">
+<meta property="og:description" content="Painel web do escritório · CT 071/2026">
 <link rel="icon" href="../icone-192.png">
 <link rel="stylesheet" href="../lib/leaflet.css">
 <link rel="stylesheet" href="painel.css">
@@ -22,6 +24,8 @@
  <a href="#relatorios" data-v="relatorios">Relatórios fotográficos</a>
  <a href="#pontos" data-v="pontos">Lista de pontos</a>
  <a href="#retro" data-v="retro" hidden>Retrorrefletividade</a>
+ <a href="#pluv" data-v="pluv" hidden>Pluviométrico</a>
+ <a href="#esp" data-v="esp" hidden>Controle de Espessura</a>
  <span class="sp"></span><span class="demo" id="quem"></span>
  <button class="navbt" id="recarregar" type="button">Atualizar dados</button>
  <button class="navbt" id="sair" type="button">Sair</button>
@@ -69,6 +73,8 @@
  <section class="view" id="v-relatorios"><div class="pg"><div class="wrap" id="rel"></div></div></section>
  <section class="view" id="v-pontos"><div class="pg"><div class="wrap" id="lista"></div></div></section>
  <section class="view" id="v-retro"><div class="pg"><div class="wrap" id="retro"></div></div></section>
+ <section class="view" id="v-pluv"><div class="pg"><div class="wrap" id="pluv"></div></div></section>
+ <section class="view" id="v-esp"><div class="pg"><div class="wrap" id="esp"></div></div></section>
 </main>
 <footer class="rod"><span id="fonte">Fonte: ordens de serviço, planilha de trechos CRNOR e registros do app de campo.</span><span>Atualizado em <b id="atu">—</b> · sinasc.com.br</span></footer>
 <div id="print" aria-hidden="true"></div>

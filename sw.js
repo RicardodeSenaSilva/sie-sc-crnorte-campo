@@ -1,5 +1,5 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v16';
+const VERSAO = 'sie-crnorte-v17';
 const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
@@ -43,6 +43,10 @@ async function envioFundo() {
   try {
     for (const x of (await lerTodos(d, 'extras')).filter(x => !x.enviado)) { const { enviado, erro, ...c } = x; await marca('extras', x, await post({ ...c, acao: 'ponto_extra' })); }
     for (const m of (await lerTodos(d, 'retro')).filter(m => !m.enviado)) { const { enviado, erro, ...c } = m; await marca('retro', m, await post({ ...c, acao: 'retro' })); }
+    for (const x of (await lerTodos(d, 'pluv')).filter(x => !x.enviado).sort((a, b) => a.criado.localeCompare(b.criado)))
+      await marca('pluv', x, await post({ acao: 'pluv', id: x.id, data: x.data, rodovia: x.rodovia, km_ini: x.km_ini, km_fim: x.km_fim, turno: x.turno, condicao: x.condicao, mm: x.mm, obs: x.obs, canal: 'APP' }));
+    for (const x of (await lerTodos(d, 'esp')).filter(x => !x.enviado))
+      await marca('esp', x, await post({ acao: 'esp', id: x.id, cod: x.cod, cor: x.cor, elemento: x.elem || '', local: x.loc || '', espessura: x.esp || '', lat: x.lat, lon: x.lon, precisao: x.acc, data_foto: x.data, origem: x.origem, rodovia: x.rod, km: x.km, os: x.os, obs: x.obs, alertas: x.alertas, imagem: await b64(x.blob), canal: 'APP' }));
     const reg = Object.fromEntries((await lerTodos(d, 'reg')).map(r => [r.ponto, r]));
     for (const f of (await lerTodos(d, 'fotos')).filter(f => !f.enviado)) {
       const imagem = await b64(f.blob), rg = reg[f.ponto] || {};

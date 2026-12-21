@@ -116,13 +116,15 @@ async function carregar(silencioso) {
   if (!silencioso) $('toast').hidden = true;
   montar(j);
   $('nav').hidden = false; $('quem').textContent = j.nome;
-  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro');
-  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : !temCampo);
+  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro'), temPluv = (j.perfis || []).includes('pluv'), temEsp = (j.perfis || []).includes('esp');
+  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : a.dataset.v === 'pluv' ? !temPluv : a.dataset.v === 'esp' ? !temEsp : !temCampo);
   $('atu').textContent = fmtDH(j.gerado);
-  $('fonte').textContent = `Fonte: ${((j.pontos || {}).os || []).length} OS, ${(j.extras || []).length} pontos adicionais, ${(j.fotos || []).length} fotos e ${(j.retro || []).length} medições de retro recebidas do app. Km pela planilha de trechos CRNOR.`;
+  $('fonte').textContent = `Fonte: ${((j.pontos || {}).os || []).length} OS, ${(j.extras || []).length} pontos adicionais, ${(j.fotos || []).length} fotos e ${(j.retro || []).length} medições de retro${temPluv ? `, ${(j.pluv || []).length} marcações do pluviométrico` : ''}${temEsp ? `, ${(j.esp || []).length} medições de espessura` : ''} recebidas do app. Km pela planilha de trechos CRNOR.`;
   iniciarFiltros(); if (temCampo) { iniciarMapa(); tudo(); }
   if (temRetro) retro();
-  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : '#retro';
+  if (temPluv && !document.querySelector('.pvdlg')) pluvio();
+  if (temEsp) espessura();
+  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : temRetro ? '#retro' : temPluv ? '#pluv' : '#esp';
   rota();
 }
 
@@ -392,5 +394,234 @@ function rota() {
   if (ok === 'retro' && mapR) setTimeout(() => enquadrar(mapR), 30);
 }
 addEventListener('hashchange', rota);
+// SIE CRNORTE · painel: Pluviométrico e Controle de Espessura (seções próprias na planilha de Permissões)
+// ---------- Excel (.xlsx) sem biblioteca: zip sem compressão + planilha XML ----------
+const XL = (() => {
+  const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const enc = new TextEncoder();
+  function zip(files) { // [{nome, txt}]
+    const partes = [], central = []; let off = 0;
+    const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    files.forEach(f => {
+      const nome = enc.encode(f.nome), dados = enc.encode(f.txt), c = crc32(dados);
+      const loc = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dados.length), ...u32(dados.length), ...u16(nome.length), ...u16(0)]);
+      partes.push(loc, nome, dados);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dados.length), ...u32(dados.length), ...u16(nome.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nome);
+      off += loc.length + nome.length + dados.length;
+    });
+    const tamC = central.reduce((t, x) => t + x.length, 0);
+    const fim = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(tamC), ...u32(off), ...u16(0)]);
+    return new Blob([...partes, ...central, fim], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  const x = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  // estilos: 0 normal, 1 cabeçalho escuro, 2 B, 3 IN, 4 C, 5 IM, 6 título, 7 link, 8 rótulo cinza, 9 negrito
+  const ST = { cab: 1, B: 2, IN: 3, C: 4, IM: 5, tit: 6, link: 7, rot: 8, neg: 9 };
+  const estilos = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="5"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font><font><u/><sz val="10"/><color rgb="FF0563C1"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts>
+<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3C3C3C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F1E9"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF6CC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDE7D3"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF6D6D4"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF4F4F4"/></patternFill></fill></fills>
+<borders count="2"><border/><border><left style="thin"><color rgb="FFCFCFCF"/></left><right style="thin"><color rgb="FFCFCFCF"/></right><top style="thin"><color rgb="FFCFCFCF"/></top><bottom style="thin"><color rgb="FFCFCFCF"/></bottom></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">
+<xf xfId="0" fillId="0" fontId="0" numFmtId="0" borderId="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf xfId="0" numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf xfId="0" numFmtId="0" fontId="4" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center"/></xf>
+<xf xfId="0" numFmtId="0" fontId="4" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center"/></xf>
+<xf xfId="0" numFmtId="0" fontId="4" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center"/></xf>
+<xf xfId="0" numFmtId="0" fontId="4" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center"/></xf>
+<xf xfId="0" borderId="0" fillId="0" numFmtId="0" fontId="2" applyFont="1"/>
+<xf xfId="0" fillId="0" numFmtId="0" fontId="3" borderId="1" applyFont="1" applyBorder="1"><alignment horizontal="center"/></xf>
+<xf xfId="0" numFmtId="0" fontId="4" fillId="7" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf xfId="0" borderId="0" fillId="0" numFmtId="0" fontId="4" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  function aba(linhas, larg) { // linhas: [[valor | {v, s, f(link)}]]
+    const rows = linhas.map((l, i) => `<row r="${i + 1}">${(l || []).map((c, j) => {
+      if (c == null || c === '') return '';
+      const o = typeof c === 'object' ? c : { v: c }, ref = col(j) + (i + 1), s = o.s ? ` s="${o.s}"` : '';
+      if (o.link) return `<c r="${ref}" s="${ST.link}" t="str"><f>HYPERLINK("${x(o.link).replace(/"/g, '""')}","${x(o.v)}")</f><v>${x(o.v)}</v></c>`;
+      if (typeof o.v === 'number' && isFinite(o.v)) return `<c r="${ref}"${s}><v>${o.v}</v></c>`;
+      return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${x(o.v)}</t></is></c>`;
+    }).join('')}</row>`).join('');
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>${larg.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData></worksheet>`;
+  }
+  function arquivo(abas) { // [{nome, linhas, larg}]
+    const nomes = abas.map(a => a.nome.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+    return zip([
+      { nome: '[Content_Types].xml', txt: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${abas.map((a, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+      { nome: '_rels/.rels', txt: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { nome: 'xl/workbook.xml', txt: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${nomes.map((n, i) => `<sheet name="${x(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+      { nome: 'xl/_rels/workbook.xml.rels', txt: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((a, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { nome: 'xl/styles.xml', txt: estilos },
+      ...abas.map((a, i) => ({ nome: `xl/worksheets/sheet${i + 1}.xml`, txt: aba(a.linhas, a.larg) }))]);
+  }
+  function baixar(nome, abas) { const u = URL.createObjectURL(arquivo(abas)); const a = document.createElement('a'); a.href = u; a.download = nome.replace(/[\\/:*?"<>|]/g, ' ') + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+  return { baixar, arquivo, ST };
+})();
+
+// ---------- comum ----------
+const PE_SEM = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+const PE_TURNOS = [['MANHA', 'MANHÃ (06h-12h)', 'MANHÃ'], ['TARDE', 'TARDE (12h-18h)', 'TARDE'], ['NOITE', 'NOITE (18h-24h)', 'NOITE']];
+const PE_COND = { B: 'Bom', IN: 'Instável', C: 'Chuvoso', IM: 'Impraticável' }, PE_RANK = { B: 1, IN: 2, C: 3, IM: 4 };
+const peISO = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(s || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(s || '').slice(0, 10); };
+const peHoje = () => { const d = new Date(Date.now() - 3 * 36e5); return d.toISOString().slice(0, 10); };
+function peDias(m) { const out = [], d = new Date(m.de + 'T12:00:00'); while (d.toISOString().slice(0, 10) <= m.ate) { out.push(d.toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); } return out; }
+const peMedAtual = () => { const h = peHoje(); return (MED.find(m => m.de <= h && h <= m.ate) || MED[MED.length - 1]).id; };
+const peIns = k => { try { return JSON.parse(localStorage.getItem('painel_ins_' + k) || '[]'); } catch (e) { return []; } };
+let PE_RODS = [];
+fetch('../dados/km.json').then(r => r.json()).then(k => { PE_RODS = [...new Set(k.t.map(t => t.r))]; if (document.getElementById('pv-ins') && D) pluvio(); }).catch(() => {});
+function peRodovias() { return [...new Set(PE_RODS.concat((D.blocos || []).map(b => b.rod)))]; }
+let pvMed = null, pvRod = '', esMed = null, esRod = '', esMat = '';
+
+// ---------- pluviométrico ----------
+function pvGrade(rod) { // mesma regra da medição: última de cada pessoa; entre equipes vale o MELHOR cenário (Ricardo 21/12)
+  const ult = {};
+  (D.pluv || []).filter(r => r.rod === rod).forEach(r => { ult[peISO(r.data) + '|' + r.turno + '|' + r.por] = r; });
+  const g = {};
+  Object.values(ult).forEach(r => {
+    if (!PE_RANK[r.cond]) return; const k = peISO(r.data) + '|' + r.turno, c = g[k] || (g[k] = { cond: r.cond, mm: '', quem: [] });
+    const temMm = r.mm !== '' && r.mm != null;
+    if (!c.quem.length) c.mm = temMm ? +r.mm : '';
+    else if (PE_RANK[r.cond] < PE_RANK[c.cond]) { c.cond = r.cond; c.mm = temMm ? +r.mm : ''; }
+    else if (PE_RANK[r.cond] === PE_RANK[c.cond] && temMm && (c.mm === '' || +r.mm < +c.mm)) c.mm = +r.mm;
+    if (!c.quem.includes(r.por)) c.quem.push(r.por);
+  });
+  return g;
+}
+function pvBlocos() {
+  const m = new Map();
+  (D.blocos || []).forEach(b => { const x = m.get(b.rod) || { rod: b.rod, os: [] }; if (!x.os.includes(b.os)) x.os.push(b.os); m.set(b.rod, x); });
+  [...(D.pluv || []).map(r => r.rod), ...peIns('pluv')].forEach(r => { if (r && !m.has(r)) m.set(r, { rod: r, os: [] }); });
+  return [...m.values()];
+}
+function pluvio() {
+  if (!pvMed) pvMed = peMedAtual();
+  const med = MED.find(m => m.id === pvMed) || MED[0], dias = peDias(med), hoje = peHoje();
+  const todos = pvBlocos(), bs = todos.filter(b => !pvRod || b.rod === pvRod);
+  const grades = Object.fromEntries(bs.map(b => [b.rod, pvGrade(b.rod)]));
+  let diasApp = 0, ruins = 0;
+  bs.forEach(b => dias.forEach(d => { const t = PE_TURNOS.map(([k]) => grades[b.rod][d + '|' + k]).filter(Boolean); if (t.length) diasApp++; ruins += t.filter(c => c.cond === 'C' || c.cond === 'IM').length; }));
+  const cab = `<tr><th class="k">DIA</th>${dias.map(d => `<th class="${d === hoje ? 'hj' : ''}">${d.slice(8)}/${d.slice(5, 7)}</th>`).join('')}</tr>
+    <tr><td class="k">DIA DA SEMANA</td>${dias.map(d => `<td class="ws">${PE_SEM[new Date(d + 'T12:00:00').getDay()]}</td>`).join('')}</tr>`;
+  $('pluv').innerHTML = `<div><h2>Relatório pluviométrico por rodovia</h2><p class="sub">Um bloco para cada rodovia, no mesmo formato da aba PLUVIOMÉTRICO da medição. O que os encarregados marcam no app aparece aqui sozinho (atualiza a cada 2 min).</p></div>
+    <div class="pr"><b>Qual dado vale em cada dia:</b> 1º o que o encarregado marcou no app (APP) · 2º o RDO · 3º a busca automática nos sites de chuva (API). Se duas equipes lançarem a mesma rodovia no mesmo turno, vale o melhor tempo. Este painel mostra o APP; a planilha da medição puxa estes dados sozinha e completa com RDO e API, com a linha ORIGEM.</div>
+    <div class="fbar"><label>Medição<select id="pv-med">${MED.map(m => `<option value="${m.id}"${m.id === pvMed ? ' selected' : ''}>${esc(m.t)}</option>`).join('')}</select></label>
+    <label>Rodovia<select id="pv-rod"><option value="">Todas (${todos.length})</option>${todos.map(b => `<option value="${esc(b.rod)}"${b.rod === pvRod ? ' selected' : ''}>${esc(nomeRod(b.rod))}</option>`).join('')}</select></label>
+    <button class="bt pri" id="pv-xls" type="button">Baixar (Excel)</button></div>
+    <div class="kpis kp2"><div class="k"><b>${bs.length}</b><span>rodovias</span></div><div class="k"><b>${diasApp}</b><span>dias informados no APP</span></div><div class="k"><b>${ruins}</b><span>turnos C ou IM</span></div></div>
+    <div class="lgp">${Object.entries(PE_COND).map(([k, t]) => `<span><i class="${k}">${k}</i>${t}</span>`).join('')}<span>Dia de hoje em amarelo · clique num turno para marcar pelo escritório</span></div>
+    ${bs.map(b => { const g = grades[b.rod];
+      return `<div class="blkp" data-rod="${esc(b.rod)}"><h3>${esc(nomeRod(b.rod))}<span>${esc(b.os.length ? 'OS ' + b.os.join(', ') : 'Sem OS')}</span></h3><div class="scroll"><table class="pv"><colgroup><col style="width:150px"></colgroup>${cab}
+      ${PE_TURNOS.map(([k, tn]) => `<tr><td class="k">${tn}</td>${dias.map(d => { const c = g[d + '|' + k], fu = d > hoje; return `<td class="${c ? c.cond : ''}${fu ? ' fu' : ' ed'}"${fu ? '' : ` data-d="${d}" data-t="${k}" title="${c ? esc(c.quem.join(', ')) : 'Clique para marcar'}"`}>${c ? c.cond : ''}</td>`; }).join('')}</tr>`).join('')}
+      <tr class="sp"><td class="k">PRECIPITAÇÃO (mm)</td><td colspan="${dias.length}"></td></tr>
+      ${PE_TURNOS.map(([k, , tc]) => `<tr><td class="k">${tc}</td>${dias.map(d => { const c = g[d + '|' + k]; return `<td>${c && c.mm !== '' ? String(c.mm).replace('.', ',') : ''}</td>`; }).join('')}</tr>`).join('')}
+      <tr class="org"><td class="k">ORIGEM</td>${dias.map(d => PE_TURNOS.some(([k]) => g[d + '|' + k]) ? '<td><span class="or">APP</span></td>' : `<td class="fu">${d > hoje ? '—' : ''}</td>`).join('')}</tr>
+      <tr><td class="k">INFORMADO POR</td>${dias.map(d => `<td class="en">${esc([...new Set(PE_TURNOS.flatMap(([k]) => (g[d + '|' + k] || { quem: [] }).quem))].join(', '))}</td>`).join('')}</tr></table></div></div>`; }).join('') || '<p class="sub">Nenhuma rodovia ainda.</p>'}
+    <div class="insp"><b>Inserir rodovia</b><select id="pv-ins"><option value="">Escolha a rodovia…</option>${peRodovias().filter(r => !todos.some(b => b.rod === r)).sort((a, b) => nomeRod(a).localeCompare(nomeRod(b), 'pt-BR', { numeric: true })).map(r => `<option value="${esc(r)}">${esc(nomeRod(r))}</option>`).join('')}</select><button class="bt pri" id="pv-insb" type="button">+ Inserir rodovia</button><span>O bloco entra abaixo do último. Serviço sem OS (emergencial).</span></div>`;
+  $('pv-med').onchange = e => { pvMed = e.target.value; pluvio(); };
+  $('pv-rod').onchange = e => { pvRod = e.target.value; pluvio(); };
+  $('pv-xls').onclick = () => pvExcel(bs, med, dias, grades);
+  $('pv-insb').onclick = () => { const r = $('pv-ins').value; if (!r) { toast('Escolha a rodovia.'); return; } const l = peIns('pluv'); if (!l.includes(r)) l.push(r); try { localStorage.setItem('painel_ins_pluv', JSON.stringify(l)); } catch (e) {} pvRod = ''; pluvio(); document.querySelector(`.blkp[data-rod="${CSS.escape(r)}"]`)?.scrollIntoView({ block: 'center' }); };
+  $('pluv').querySelectorAll('td.ed').forEach(td => td.onclick = () => pvMarcar(td.closest('.blkp').dataset.rod, td.dataset.d, td.dataset.t));
+}
+function pvMarcar(rod, d, t) {
+  const meu = [...(D.pluv || [])].reverse().find(r => r.rod === rod && peISO(r.data) === d && r.turno === t && r.por === USU.nome);
+  let sel = meu && meu.cond || '';
+  const v = document.createElement('div'); v.className = 'pvdlg'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+  v.innerHTML = `<div class="cx"><h3>${esc(nomeRod(rod))} · ${d.slice(8)}/${d.slice(5, 7)} · ${PE_TURNOS.find(x => x[0] === t)[2]}</h3><p class="sub">Marcação pelo escritório (fica com origem APP e seu nome).</p>
+    <div class="op">${Object.entries(PE_COND).map(([k, tx]) => `<button type="button" class="${k}${k === sel ? ' s' : ''}" data-c="${k}">${k}<span>${tx}</span></button>`).join('')}</div>
+    <label class="mm">Chuva (mm)<input id="pvd-mm" inputmode="decimal" value="${meu && meu.mm !== '' && meu.mm != null ? String(meu.mm).replace('.', ',') : ''}"></label>
+    <div class="row"><button class="bt" type="button" id="pvd-x">Cancelar</button><button class="bt" type="button" id="pvd-l">Limpar</button><button class="bt pri" type="button" id="pvd-ok">Salvar</button></div></div>`;
+  document.body.appendChild(v);
+  const fecha = () => v.remove();
+  v.onclick = e => { if (e.target === v) fecha(); };
+  v.querySelectorAll('.op button').forEach(b => b.onclick = () => { sel = b.dataset.c; v.querySelectorAll('.op button').forEach(x => x.classList.toggle('s', x === b)); });
+  const grava = async cond => {
+    const t1 = $('pvd-mm').value.trim().replace(',', '.'), mm = t1 === '' || !cond ? '' : +t1;
+    if (mm !== '' && !(mm >= 0 && mm <= 500)) { toast('Chuva em mm: número entre 0 e 500.'); return; }
+    const id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+    try {
+      const j = await chamar({ acao: 'pluv', token: USU.token, id, data: d, rodovia: rod, km_ini: '', km_fim: '', turno: t, condicao: cond, mm, obs: '', canal: 'PAINEL' });
+      if (!j.ok) { toast(j.erro === 'perfil' ? 'Seu cadastro não libera marcar o pluviométrico (SEÇÃO PLUVIOMÉTRICO e APP).' : 'O servidor recusou: ' + j.erro); return; }
+      (D.pluv = D.pluv || []).push({ data: `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`, rod, turno: t, cond, mm, por: USU.nome, em: '', obs: '', id, canal: 'PAINEL' });
+      fecha(); pluvio(); toast(cond ? `${PE_COND[cond]} marcado.` : 'Marcação limpa.');
+    } catch (e) { toast('Não consegui falar com o servidor. Confira a internet.'); }
+  };
+  $('pvd-x').onclick = fecha; $('pvd-l').onclick = () => grava('');
+  $('pvd-ok').onclick = () => { if (!sel) { toast('Escolha B, IN, C ou IM.'); return; } grava(sel); };
+  v.querySelector('.op button').focus();
+}
+function pvExcel(bs, med, dias, grades) {
+  const S = XL.ST, L = [];
+  L.push([{ v: 'SIE/SC CRNORTE · RELATÓRIO PLUVIOMÉTRICO POR RODOVIA', s: S.tit }]);
+  L.push([{ v: 'Contrato CT 071/2026 · ' + med.t, s: S.neg }]);
+  L.push(['Tempo: B Bom · IN Instável · C Chuvoso · IM Impraticável. Vale o que o encarregado marcou no app (APP); dias em branco: RDO ou API na planilha da medição.']);
+  bs.forEach(b => { const g = grades[b.rod];
+    L.push([]); L.push([{ v: nomeRod(b.rod) + (b.os.length ? ' · OS ' + b.os.join(', ') : ' · Sem OS'), s: S.tit }]);
+    L.push([{ v: 'DIA', s: S.cab }, ...dias.map(d => ({ v: d.slice(8) + '/' + d.slice(5, 7), s: S.cab }))]);
+    L.push([{ v: 'DIA DA SEMANA', s: S.rot }, ...dias.map(d => PE_SEM[new Date(d + 'T12:00:00').getDay()])]);
+    PE_TURNOS.forEach(([k, tn]) => L.push([{ v: tn, s: S.rot }, ...dias.map(d => { const c = g[d + '|' + k]; return c ? { v: c.cond, s: S[c.cond] } : ''; })]));
+    L.push([{ v: 'PRECIPITAÇÃO (mm)', s: S.rot }]);
+    PE_TURNOS.forEach(([k, , tc]) => L.push([{ v: tc, s: S.rot }, ...dias.map(d => { const c = g[d + '|' + k]; return c && c.mm !== '' ? +c.mm : ''; })]));
+    L.push([{ v: 'ORIGEM', s: S.rot }, ...dias.map(d => PE_TURNOS.some(([k]) => g[d + '|' + k]) ? 'APP' : '')]);
+    L.push([{ v: 'INFORMADO POR', s: S.rot }, ...dias.map(d => [...new Set(PE_TURNOS.flatMap(([k]) => (g[d + '|' + k] || { quem: [] }).quem))].join(', '))]);
+  });
+  const rods = new Set(bs.map(b => b.rod));
+  const lanc = (D.pluv || []).filter(r => rods.has(r.rod) && peISO(r.data) >= med.de && peISO(r.data) <= med.ate);
+  const L2 = [['data_execucao', 'rodovia', 'turno', 'condicao', 'mm', 'informado_por', 'registrado_em', 'canal', 'id'].map(v => ({ v, s: S.cab })),
+    ...lanc.map(r => [r.data, r.rod, r.turno, r.cond, r.mm === '' ? '' : +r.mm, r.por, r.em, r.canal, r.id])];
+  XL.baixar(`SIE CRNORTE · PLUVIOMÉTRICO · MEDIÇÃO ${med.id}`, [{ nome: 'Pluviométrico', linhas: L, larg: [22, ...dias.map(() => 8)] }, { nome: 'Lançamentos do app', linhas: L2, larg: [13, 14, 9, 9, 7, 22, 20, 9, 38] }]);
+}
+
+// ---------- controle de espessura ----------
+function esLinhas() {
+  const med = MED.find(m => m.id === esMed) || MED[0];
+  return (D.esp || []).filter(e => { const d = peISO(e.data); return d >= med.de && d <= med.ate && (!esRod || e.rod === esRod) && (!esMat || e.cod === esMat); })
+    .sort((a, b) => (a.rod + peISO(a.data) + String(1e6 + kmNum(a.km)).padStart(12, '0')).localeCompare(b.rod + peISO(b.data) + String(1e6 + kmNum(b.km)).padStart(12, '0')));
+}
+function espessura() {
+  if (!esMed) esMed = peMedAtual();
+  const med = MED.find(m => m.id === esMed) || MED[0], ls = esLinhas(), todas = D.esp || [];
+  const rods = [...new Set(todas.map(e => e.rod))].sort(), mats = [...new Set(todas.map(e => e.cod))].sort();
+  const blocosOS = (D.blocos || []).filter(b => !esRod || b.rod === esRod).length, emerg = new Set(ls.filter(e => !e.os).map(e => e.rod)).size;
+  $('esp').innerHTML = `<div><h2>Controle de Espessura</h2><p class="sub">Medições de espessura feitas no app, por rodovia. Clique na foto para ver inteira. No Excel, a foto vira o link "Abrir Foto" (abre para qualquer pessoa com o arquivo).</p></div>
+    <div class="fbar"><label>Medição<select id="es-med">${MED.map(m => `<option value="${m.id}"${m.id === esMed ? ' selected' : ''}>${esc(m.t)}</option>`).join('')}</select></label>
+    <label>Rodovia<select id="es-rod"><option value="">Todas</option>${rods.map(r => `<option value="${esc(r)}"${r === esRod ? ' selected' : ''}>${esc(nomeRod(r))}</option>`).join('')}</select></label>
+    <label>Material<select id="es-mat"><option value="">Todos</option>${mats.map(c => `<option value="${esc(c)}"${c === esMat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <button class="bt" id="es-pr" type="button"${ls.length ? '' : ' disabled'}>Imprimir / PDF</button><button class="bt pri" id="es-xls" type="button"${ls.length ? '' : ' disabled'}>Baixar (Excel)</button></div>
+    <div class="kpis kp2"><div class="k"><b>${ls.length}</b><span>medições${esRod ? ' na rodovia' : ''}</span></div><div class="k"><b>${blocosOS}</b><span>blocos de OS</span></div><div class="k"><b>${emerg}</b><span>bloco(s) emergencial(is) sem OS</span></div></div>
+    <div class="card esrel">${esCab(med)}<div class="scroll">${esTabela(ls, true)}</div></div>`;
+  $('es-med').onchange = e => { esMed = e.target.value; espessura(); };
+  $('es-rod').onchange = e => { esRod = e.target.value; espessura(); };
+  $('es-mat').onchange = e => { esMat = e.target.value; espessura(); };
+  $('es-xls').onclick = () => esExcel(ls, med);
+  $('es-pr').onclick = ev => esImprimir(ls, med, ev.target);
+  $('esp').querySelectorAll('[data-arq]').forEach(b => { b.onclick = () => verFoto(b.dataset.arq, 'Espessura ' + b.dataset.t);
+    fotoURL(b.dataset.arq, true).then(u => { b.style.backgroundImage = `url("${u}")`; }).catch(() => { b.textContent = 'sem foto'; }); });
+}
+const esCab = med => `<div class="id"><span><b>EMPRESA:</b> SINASC</span><span><b>CONTRATO:</b> CT 071/2026</span><span><b>MEDIÇÃO:</b> ${esc(med.t)}</span><span><b>RODOVIA:</b> ${esc(esRod ? nomeRod(esRod) : 'Todas')}</span></div>`;
+function esTabela(ls, tela) {
+  return `<table class="estab"><thead><tr><th rowspan="2">LINHA</th><th rowspan="2">DATA</th><th rowspan="2">RODOVIA</th><th rowspan="2">KM</th><th colspan="2">COORDENADAS</th><th rowspan="2">CÓD. AUXILIAR</th><th rowspan="2">MATERIAL APLICADO</th><th rowspan="2">ESPESSURA MÍN. CONTRATO (mm)</th><th rowspan="2">COR</th><th rowspan="2">ELEMENTO</th><th rowspan="2">LOCAL</th><th rowspan="2">ENCARREGADO</th><th rowspan="2">REGISTRO FOTOGRÁFICO</th></tr><tr><th>LATITUDE</th><th>LONGITUDE</th></tr></thead><tbody>
+    ${ls.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.data)}</td><td>${esc(e.rod)}</td><td>${esc(e.km)}</td><td>${coord(e.lat)}</td><td>${coord(e.lon)}</td><td><b>${esc(e.cod)}</b></td><td class="l">${esc(e.mat)}</td><td>${esc(e.esp)}</td><td>${esc(String(e.cor).toUpperCase())}</td><td>${esc(String(e.elem || '').toUpperCase())}</td><td>${esc(String(e.local || '').toUpperCase())}</td><td>${esc(e.por)}</td>
+      <td class="ft">${tela ? (e.arq ? `<button type="button" class="fte" data-arq="${esc(e.arq)}" data-t="${esc(e.rod + ' km ' + e.km)}" aria-label="Ver foto"></button>` : '—') : `${e.url ? `<a href="${esc(e.url)}">` : ''}<div class="im">${e._u ? `<img src="${e._u}" alt="">` : 'sem foto'}</div>${e.url ? '<small>Abrir Foto</small></a>' : ''}`}</td></tr>`).join('') || `<tr><td colspan="14">Nenhuma medição de espessura nesta medição${esRod ? ' e rodovia' : ''}.</td></tr>`}</tbody></table>`;
+}
+function esExcel(ls, med) {
+  const S = XL.ST;
+  const L = [[{ v: 'SIE/SC CRNORTE · CONTROLE DE ESPESSURA', s: S.tit }], [{ v: 'Contrato CT 071/2026 · ' + med.t + ' · Rodovia: ' + (esRod ? nomeRod(esRod) : 'Todas'), s: S.neg }], [],
+    ['LINHA', 'DATA', 'RODOVIA', 'KM', 'LATITUDE', 'LONGITUDE', 'CÓD. AUXILIAR', 'MATERIAL APLICADO', 'ESPESSURA MÍN. CONTRATO (mm)', 'COR', 'ELEMENTO', 'LOCAL', 'ENCARREGADO', 'REGISTRO FOTOGRÁFICO', 'OS', 'OBS'].map(v => ({ v, s: S.cab })),
+    ...ls.map((e, i) => [i + 1, e.data, e.rod, e.km, e.lat == null ? '' : e.lat, e.lon == null ? '' : e.lon, e.cod, e.mat, e.esp, String(e.cor).toUpperCase(), String(e.elem || '').toUpperCase(), String(e.local || '').toUpperCase(), e.por, e.url ? { v: 'Abrir Foto', link: e.url } : '', e.os, e.obs])];
+  XL.baixar(`SIE CRNORTE · ${esRod ? esRod.replace(/-/g, ' ') + ' · ' : ''}CONTROLE DE ESPESSURA · MEDIÇÃO ${med.id}`, [{ nome: 'Controle de Espessura', linhas: L, larg: [7, 11, 11, 9, 11, 11, 13, 44, 16, 12, 16, 18, 16, 18, 10, 30] }]);
+}
+async function esImprimir(ls, med, bt) {
+  bt.disabled = true; gerando = true; let k = 0; toast(`Baixando ${ls.length} fotos…`, 0);
+  const ls2 = ls.map(e => ({ ...e }));
+  await emLote(ls2.filter(e => e.arq), async e => { try { e._u = await fotoURL(e.arq, false); } catch (x) { e._u = ''; } toast(`Baixando fotos… ${++k}/${ls.length}`, 0); });
+  const pags = []; for (let i = 0; i < ls2.length; i += 6) pags.push(ls2.slice(i, i + 6));
+  const gerado = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  $('print').innerHTML = pags.map((g, i) => `<div class="pp esp">${cabPagina('RELATÓRIO DE ESPESSURAS')}${esCab(med)}${esTabela(g.map((e, j) => ({ ...e })), false).replace(/<tr><td>(\d+)<\/td>/g, (m, n) => `<tr><td>${i * 6 + +n}</td>`)}
+    <div class="rp"><span>Sinasc · Contrato CT 071/2026 · gerado em ${esc(gerado)}</span><span>Página ${i + 1} de ${pags.length}</span></div></div>`).join('');
+  await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  nomePdf(ls.map(e => e.rod), 'CONTROLE DE ESPESSURA');
+  bt.disabled = false; gerando = false; toast('Abrindo a impressão…'); setTimeout(() => window.print(), 300);
+}
+
 USU ? carregar() : telaLogin();
 }
