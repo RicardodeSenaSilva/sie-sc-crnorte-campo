@@ -280,6 +280,10 @@ function relatorios(f) {
     </tbody></table></div><p class="note">O botão monta as páginas A4 com as fotos originais e abre a impressão. Para PDF, escolha "Salvar como PDF" no destino da impressão.</p></div>`;
   $('rel').querySelectorAll('[data-k]').forEach(b => b.onclick = () => gerarRelatorio(g[b.dataset.k], med, b));
 }
+// Nome do PDF: o Chrome usa o título da página como nome do arquivo ao "Salvar como PDF"
+const TITULO_PAG = document.title;
+window.addEventListener('afterprint', () => { document.title = TITULO_PAG; });
+function nomePdf(rods, titulo) { document.title = ['SIE CRNORTE', uniq(rods.map(r => String(r || '').replace(/-/g, ' ').trim()).filter(Boolean)).join(' e '), titulo].filter(Boolean).join(' · ').replace(/[\\/:*?"<>|]/g, ' '); }
 function cabPagina(titulo) {
   return `<div class="cab"><img src="../sie.png" alt="SIE/SC"><div class="t">ESTADO DE SANTA CATARINA<br>SECRETARIA DE ESTADO DA INFRAESTRUTURA E MOBILIDADE – SIE<br>COORDENADORIA REGIONAL NORTE (CRNOR)</div><img src="../logo.png" alt="Sinasc"></div><h3>${esc(titulo)}</h3>`;
 }
@@ -305,6 +309,7 @@ async function gerarRelatorio(ps, med, bt) {
     <div class="rp"><span>Sinasc · Contrato CT 071/2026 · gerado em ${esc(gerado)}</span><span>Página ${gi + 1} de ${pags.length}</span></div></div>`).join('');
   await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
   toast('Abrindo a impressão…'); bt.disabled = false; gerando = false;
+  nomePdf(ps.map(p => p.rod), 'REGISTRO FOTOGRÁFICO DIGITAL – ' + lay.toUpperCase());
   setTimeout(() => window.print(), 300);
 }
 function lista(f) {
@@ -365,6 +370,7 @@ async function imprimirRetro(ls, fr, bt) {
       <tr><td class="k">Marca</td><td>${esc(f.marca)}</td><td class="k">Data e hora</td><td>${esc(fmtDH(f.data))}</td></tr>
       <tr><td class="k">Coordenadas</td><td>${coord(f.lat)} / ${coord(f.lon)}</td><td class="k">Técnico / origem</td><td>${esc(f.tecnico)} · ${esc(f.origem)}</td></tr></table></div>`).join('')}${rodape(tab.length + i + 1)}</div>`).join('');
   await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  nomePdf(tab.flat().map(l => l.e.t.rod), 'RELATÓRIO DE RETRORREFLETIVIDADE HORIZONTAL – ' + avalR);
   bt.disabled = false; toast('Abrindo a impressão…'); setTimeout(() => window.print(), 300);
 }
 
