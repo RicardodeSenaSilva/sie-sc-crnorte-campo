@@ -151,7 +151,7 @@ function redesenharEquipe() { // não redesenha a tela de quem está tirando fot
   if (aba === 'pontos' && pontoAberto && !tela.querySelector('input:focus,textarea:focus')) return desenhar();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { enviar(); atualizarPontos(); } });
-setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 30000); // com o app aberto, busca as fotos da equipe a cada 30 s
+setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 120000); // com o app aberto, busca as fotos da equipe a cada 2 min (pedido do Ricardo)
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'enviar') enviar(); });
 let enviando = false;
 async function enviar() {
