@@ -81,6 +81,23 @@ function miniEquipe(arq) {
     .catch(() => MINI.delete(arq));
   return '';
 }
+// Ver a foto inteira: a do celular sai do próprio aparelho; a da equipe vem do servidor (original)
+function verFoto(titulo, url, arq) {
+  const v = $('#visor'), im = $('#vis-img'), msg = $('#vis-msg');
+  v.hidden = false; $('#vis-t').textContent = titulo; msg.textContent = ''; im.removeAttribute('src');
+  if (url) { im.src = url; }
+  if (!arq) return;
+  if (!CFG.API_URL || !USU || !navigator.onLine) { msg.textContent = url ? '' : 'Sem internet: a foto aparece quando o sinal voltar.'; return; }
+  if (!url) msg.textContent = 'Baixando a foto…';
+  const pedido = verFoto.n = (verFoto.n || 0) + 1;
+  fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'miniatura', token: USU.token, arq, grande: 1 }) })
+    .then(r => r.json()).then(j => { if (pedido !== verFoto.n || v.hidden) return; if (!j.ok) { msg.textContent = url ? '' : 'Não foi possível abrir a foto agora.'; return; } im.src = `data:${j.tipo};base64,${j.b64}`; msg.textContent = ''; })
+    .catch(() => { if (pedido === verFoto.n && !url) msg.textContent = 'Não foi possível abrir a foto agora.'; });
+}
+function fechaVisor() { $('#visor').hidden = true; $('#vis-img').removeAttribute('src'); verFoto.n = (verFoto.n || 0) + 1; }
+$('#vis-x').onclick = fechaVisor;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#visor').hidden) fechaVisor(); });
+window.addEventListener('popstate', () => { if (!$('#visor').hidden) fechaVisor(); });
 const equipe = pid => ((DADOS && DADOS.feitos) || {})[pid] || {}; // fotos que a equipe já mandou para o servidor
 function situacao(pid, layout) {
   const fs = FOTOS.filter(f => f.ponto === pid), eq = Object.keys(equipe(pid));
@@ -332,11 +349,11 @@ function telaPonto() {
   const urls = [];
   const slot = ([k, rot]) => {
     const f = FOTOS.find(x => x.ponto === p.id && x.slot === k);
-    let bg = ''; if (f) { const u = URL.createObjectURL(f.blob); urls.push(u); bg = `style="background-image:url(${u})"`; }
+    let bg = '', ver = ''; if (f) { const u = URL.createObjectURL(f.blob); urls.push(u); bg = `style="background-image:url(${u})"`; ver = ` data-u="${u}"`; }
     const eq = equipe(p.id), e = !f && eq[k];
-    if (e && e[2]) { const u = miniEquipe(e[2]); if (u) bg = `style="background-image:url(${u})"`; }
+    if (e && e[2]) { const u = miniEquipe(e[2]); if (u) bg = `style="background-image:url(${u})"`; ver = ` data-a="${esc(e[2])}"`; }
     const bloq = k[0] === 'D' && !FOTOS.some(x => x.ponto === p.id && x.slot === 'A' + k[1]) && !eq['A' + k[1]];
-    return `<div class="slot"><div class="ft${e ? ' eq' : ''}" ${bg}><em>${esc(rot)}</em>${f ? `<small>${esc(f.origem)} · ${fmtData(f.data)}${f.enviado ? ' · enviada' : ' · no celular'}</small>` : ''}${e ? `<small>Já enviada por ${esc(e[0])} · ${fmtData(e[1])}</small>` : ''}${f && f.alertas.length ? '<span class="al">alerta</span>' : ''}</div>
+    return `<div class="slot"><div class="ft${e ? ' eq' : ''}${ver ? ' tem' : ''}" ${bg}${ver} data-r="${esc(rot)}"${ver ? ' role="button" tabindex="0" aria-label="Ver foto inteira"' : ''}><em>${esc(rot)}</em>${f ? `<small>${esc(f.origem)} · ${fmtData(f.data)}${f.enviado ? ' · enviada' : ' · no celular'}</small>` : ''}${e ? `<small>Já enviada por ${esc(e[0])} · ${fmtData(e[1])}</small>` : ''}${f && f.alertas.length ? '<span class="al">alerta</span>' : ''}</div>
       <div class="bts"><button data-s="${k}" data-o="Câmera" ${bloq ? 'disabled' : ''}>${ICO.cam}Câmera</button><button data-s="${k}" data-o="Galeria" ${bloq ? 'disabled' : ''}>${ICO.gal}Galeria</button></div></div>`;
   };
   const reg = REG[p.id] || {};
@@ -351,6 +368,7 @@ function telaPonto() {
    ${p.extra && !p.extra.enviado && !FOTOS.some(f => f.ponto === p.id && f.enviado) ? '<div class="pad"><button class="bt" id="x-del" type="button">Excluir este ponto adicional</button></div>' : ''}`;
   $('#volta').onclick = () => { urls.forEach(URL.revokeObjectURL); pontoAberto = null; desenhar(); };
   tela.querySelectorAll('.bts button').forEach(b => b.onclick = () => escolher(p.id, b.dataset.s, b.dataset.o));
+  tela.querySelectorAll('.slot .ft.tem').forEach(d => d.onclick = () => { const a = d.dataset.a; verFoto(`${p.it.rod} km ${p.km} · ${d.dataset.r}`, d.dataset.u || (a && MINI.get(a)) || '', a); });
   if ($('#x-del')) $('#x-del').onclick = async () => {
     if (!$('#x-del').dataset.ok) { $('#x-del').dataset.ok = 1; $('#x-del').textContent = 'Toque de novo para excluir'; return; }
     await tx('extras', 'readwrite', s => s.delete(p.id));
@@ -656,6 +674,7 @@ function fotosMedicao(box, e, m, aval) {
     th.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
     const fs = FOTOS.filter(f => f.tipo === 'retro' && f.ponto === e.id && f.mk === m.k && f.aval === aval).sort((a, b) => a.data.localeCompare(b.data));
     th.innerHTML = fs.map(f => `<figure><img src="${URL.createObjectURL(f.blob)}" alt="Foto da medição"><figcaption>${f.enviado ? 'enviada' : 'no celular'}</figcaption>${f.enviado ? '' : `<button type="button" class="fx" data-id="${esc(f.id)}" aria-label="Remover foto">×</button>`}</figure>`).join('');
+    th.querySelectorAll('img').forEach(i => i.onclick = () => verFoto('Foto da medição', i.src));
     th.querySelectorAll('.fx').forEach(b => b.onclick = async () => { await tx('fotos', 'readwrite', s => s.delete(b.dataset.id)); await recarregar(); mostra(); });
   };
   box._mostraFotos = mostra; mostra();

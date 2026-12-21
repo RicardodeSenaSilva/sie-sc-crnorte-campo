@@ -65,6 +65,14 @@ function montar(d) {
 }
 
 // ---------- fotos (servidor entrega só a quem tem a seção) ----------
+// Foto no tamanho original dentro do próprio painel (sem nova aba: navegador não bloqueia)
+function verFoto(arq, titulo) {
+  const v = $('visor'); v.hidden = false; $('vis-t').textContent = titulo || 'Foto'; $('vis-img').removeAttribute('src'); $('vis-msg').textContent = 'Baixando a foto…'; $('vis-bx').removeAttribute('href');
+  fotoURL(arq, false).then(u => { $('vis-img').src = u; $('vis-msg').textContent = ''; $('vis-bx').href = u; $('vis-bx').download = (titulo || 'foto').replace(/[^\w-]+/g, '_') + '.jpg'; })
+    .catch(e => { $('vis-msg').textContent = 'Não consegui abrir a foto (' + (e.message || 'erro') + '). Use Atualizar dados e tente de novo.'; });
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('visor').hidden = true; });
+$('vis-x').onclick = () => { $('visor').hidden = true; };
 const cacheFoto = new Map();
 function fotoURL(arq, mini) {
   const k = arq + (mini ? ':m' : '');
@@ -254,7 +262,7 @@ function ficha(id) {
     fotoURL(box.dataset.arq, true).then(u => { const i = new Image(); i.src = u; i.alt = 'Foto ' + box.querySelector('b').textContent; box.prepend(i); box.querySelector('.fs').remove(); })
       .catch(() => { box.querySelector('.fs').textContent = 'Não consegui abrir a foto'; });
     box.style.cursor = 'zoom-in';
-    box.onclick = () => { const w = window.open('', '_blank'); fotoURL(box.dataset.arq, false).then(u => { if (w) w.location = u; }).catch(() => { if (w) w.close(); toast('Não consegui abrir a foto.'); }); };
+    box.onclick = () => verFoto(box.dataset.arq, box.querySelector('b').textContent);
   });
   setTimeout(() => map.invalidateSize(), 50);
 }
