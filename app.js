@@ -71,6 +71,16 @@ function todosExtras() {
   return [...m.values()].sort((a, b) => String(a.criado).localeCompare(String(b.criado)));
 }
 const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o })))).concat(todosExtras().map(pontoExtra));
+const MINI = new Map(); // miniaturas das fotos da equipe (baixadas uma vez por sessão, ~10 KB cada)
+function miniEquipe(arq) {
+  if (MINI.has(arq)) return MINI.get(arq);
+  MINI.set(arq, '');
+  if (!CFG.API_URL || !USU || !navigator.onLine) { MINI.delete(arq); return ''; }
+  fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'miniatura', token: USU.token, arq }) })
+    .then(r => r.json()).then(j => { if (!j.ok) { MINI.delete(arq); return; } MINI.set(arq, `data:${j.tipo};base64,${j.b64}`); if (pontoAberto && aba === 'pontos' && !tela.querySelector('input:focus,textarea:focus')) desenhar(); })
+    .catch(() => MINI.delete(arq));
+  return '';
+}
 const equipe = pid => ((DADOS && DADOS.feitos) || {})[pid] || {}; // fotos que a equipe já mandou para o servidor
 function situacao(pid, layout) {
   const fs = FOTOS.filter(f => f.ponto === pid), eq = Object.keys(equipe(pid));
@@ -120,13 +130,28 @@ function contarFila() {
 function pedirSync() { if (!CFG.API_URL || !('serviceWorker' in navigator)) return; navigator.serviceWorker.ready.then(r => r.sync && r.sync.register('enviar')).catch(() => {}); }
 function guardarCfgEnvio() { if (db && USU && CFG.API_URL) salvar('cfg', { k: 'envio', api: CFG.API_URL, token: USU.token || '', nome: USU.nome }).catch(() => {}); }
 let ultimaAtualizacao = 0;
-async function atualizarPontos() { // pontos novos da equipe (OS e adicionais) ao voltar para o app
-  if (!USU || !CFG.API_URL || !navigator.onLine || Date.now() - ultimaAtualizacao < 60000) return;
-  ultimaAtualizacao = Date.now();
-  if (tem('campo') && await carregarPontos()) { if (aba === 'pontos' && !pontoAberto && !novoPonto) desenhar(); }
+async function atualizarPontos() { // OS novas (lista completa) no máximo a cada 5 min; fotos e pontos da equipe a cada 30 s
+  if (!USU || !CFG.API_URL || !navigator.onLine || !tem('campo') || !DADOS) return;
+  if (Date.now() - ultimaAtualizacao > 300000) { ultimaAtualizacao = Date.now(); if (await carregarPontos()) redesenharEquipe(); return; }
+  try {
+    const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token }) });
+    const j = await r.json();
+    if (j.erro === 'sessao') return sessaoVencida();
+    if (!j.ok) return;
+    const antes = JSON.stringify([DADOS.feitos, DADOS.extras]);
+    DADOS.feitos = j.feitos || {}; DADOS.extras = j.extras || [];
+    if (JSON.stringify([DADOS.feitos, DADOS.extras]) === antes) return;
+    try { localStorage.setItem('pontos', JSON.stringify(DADOS)); } catch (e) {}
+    redesenharEquipe();
+  } catch (e) { /* sem sinal: tenta de novo na próxima */ }
+}
+function redesenharEquipe() { // não redesenha a tela de quem está tirando foto ou digitando
+  if (novoPonto) return;
+  if (aba === 'pontos' && !pontoAberto) return desenhar();
+  if (aba === 'pontos' && pontoAberto && !tela.querySelector('input:focus,textarea:focus')) return desenhar();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { enviar(); atualizarPontos(); } });
-setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 120000); // com o app aberto, busca as fotos da equipe a cada 2 min
+setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 30000); // com o app aberto, busca as fotos da equipe a cada 30 s
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'enviar') enviar(); });
 let enviando = false;
 async function enviar() {
@@ -305,6 +330,7 @@ function telaPonto() {
     const f = FOTOS.find(x => x.ponto === p.id && x.slot === k);
     let bg = ''; if (f) { const u = URL.createObjectURL(f.blob); urls.push(u); bg = `style="background-image:url(${u})"`; }
     const eq = equipe(p.id), e = !f && eq[k];
+    if (e && e[2]) { const u = miniEquipe(e[2]); if (u) bg = `style="background-image:url(${u})"`; }
     const bloq = k[0] === 'D' && !FOTOS.some(x => x.ponto === p.id && x.slot === 'A' + k[1]) && !eq['A' + k[1]];
     return `<div class="slot"><div class="ft${e ? ' eq' : ''}" ${bg}><em>${esc(rot)}</em>${f ? `<small>${esc(f.origem)} · ${fmtData(f.data)}${f.enviado ? ' · enviada' : ' · no celular'}</small>` : ''}${e ? `<small>Já enviada por ${esc(e[0])} · ${fmtData(e[1])}</small>` : ''}${f && f.alertas.length ? '<span class="al">alerta</span>' : ''}</div>
       <div class="bts"><button data-s="${k}" data-o="Câmera" ${bloq ? 'disabled' : ''}>${ICO.cam}Câmera</button><button data-s="${k}" data-o="Galeria" ${bloq ? 'disabled' : ''}>${ICO.gal}Galeria</button></div></div>`;
