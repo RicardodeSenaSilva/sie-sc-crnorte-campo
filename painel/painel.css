@@ -226,3 +226,14 @@ table.estab td{border:1px solid #CFCFCF;text-align:center;padding:4px 3px;color:
 .pp.esp table.estab{min-width:0;font-size:8px}.pp.esp table.estab th{font-size:7.5px;text-align:center}.pp.esp td.ft .im{width:34mm;height:23mm;margin:auto;position:relative;background:#eee;display:flex;align-items:center;justify-content:center}.pp.esp td.ft img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pp.esp .id{display:flex}
 .pp.esp td.ft a{color:#0563C1;text-decoration:none;display:block}.pp.esp td.ft small{display:block;font-size:7px;text-decoration:underline}
+
+/* Diário de Obras - Fiscalização */
+#diario{max-width:1720px}
+.dog{display:grid;flex:none;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start}@media(max-width:1250px){.dog{grid-template-columns:minmax(0,1fr)}}
+.card.doc{padding:0}table.dotb{border-collapse:collapse;width:100%;font:11.5px Arial;color:#1E1E1E;background:#fff}table.dotb th{background:#3C3C3C;color:#fff;font-size:10.5px;padding:7px 4px;text-align:center}
+table.dotb td{border-top:1px solid #E3E3E3;padding:6px 5px;text-align:center;background:#fff;color:#1E1E1E}table.dotb .t{text-align:left;min-width:300px;line-height:1.45}table.dotb td.mx{font-weight:700;font-size:13px}table.dotb td.d{font-weight:700;white-space:nowrap}
+table.dotb small{display:block;font-weight:400;font-size:10px;color:#666}table.dotb tr[data-d]{cursor:pointer}table.dotb tr.sel td{background:#FFF6CC}table.dotb tr.s-prov td.t,table.dotb tr.s-prov td.mx{font-style:italic;color:#555}table.dotb .al{color:#B83832;font-weight:700;font-size:10.5px;font-style:normal}
+.tp,.dos{display:inline-block;border-radius:4px;padding:2px 7px;font-weight:700;font-size:11px;white-space:nowrap}.dos.rdo{background:#313E5F;color:#fff}.dos.prov{background:#FFCC00;color:#1E1E1E}.dos.sem{background:#E3E3E3;color:#444}.dos.pend{border:1px solid #B83832;color:#B83832}
+.card.dov h3{margin:0 0 10px;font:800 14px Raleway,Arial}.dofw{overflow:auto;border:1px solid var(--line);padding:12px;background:#fff}
+.dofx{margin:0 auto;overflow:hidden}.dof{transform-origin:0 0;position:relative;background:#fff;color:#000;font-family:Arial,sans-serif;line-height:1.1}.dof>div{position:absolute;display:flex;box-sizing:border-box}.dof>img{position:absolute;width:auto;max-width:none;max-height:none}
+@media print{.pp.dob{display:block;height:274mm;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}}

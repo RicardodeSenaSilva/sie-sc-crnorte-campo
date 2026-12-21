@@ -45,6 +45,7 @@ function slotsDe(layout) {
 let D = null, T = [], P = [];
 function montar(d) {
   D = d; T = []; P = [];
+  if (!D.pluv && D.diario) D.pluv = D.diario.pluv; // o diário usa as marcações do pluviométrico mesmo sem a seção dele
   const porPonto = {};
   (d.fotos || []).forEach(f => { (porPonto[f.ponto] = porPonto[f.ponto] || []).push(f); });
   const osList = ((d.pontos || {}).os || []);
@@ -116,15 +117,16 @@ async function carregar(silencioso) {
   if (!silencioso) $('toast').hidden = true;
   montar(j);
   $('nav').hidden = false; $('quem').textContent = j.nome;
-  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro'), temPluv = (j.perfis || []).includes('pluv'), temEsp = (j.perfis || []).includes('esp');
-  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : a.dataset.v === 'pluv' ? !temPluv : a.dataset.v === 'esp' ? !temEsp : !temCampo);
+  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro'), temPluv = (j.perfis || []).includes('pluv'), temEsp = (j.perfis || []).includes('esp'), temDiario = (j.perfis || []).includes('diario');
+  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : a.dataset.v === 'pluv' ? !temPluv : a.dataset.v === 'esp' ? !temEsp : a.dataset.v === 'diario' ? !temDiario : !temCampo);
   $('atu').textContent = fmtDH(j.gerado);
   $('fonte').textContent = `Fonte: ${((j.pontos || {}).os || []).length} OS, ${(j.extras || []).length} pontos adicionais, ${(j.fotos || []).length} fotos e ${(j.retro || []).length} medições de retro${temPluv ? `, ${(j.pluv || []).length} marcações do pluviométrico` : ''}${temEsp ? `, ${(j.esp || []).length} medições de espessura` : ''} recebidas do app. Km pela planilha de trechos CRNOR.`;
   iniciarFiltros(); if (temCampo) { iniciarMapa(); tudo(); }
   if (temRetro) retro();
   if (temPluv && !document.querySelector('.pvdlg')) pluvio();
   if (temEsp) espessura();
-  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : temRetro ? '#retro' : temPluv ? '#pluv' : '#esp';
+  if (temDiario) diario();
+  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : temRetro ? '#retro' : temPluv ? '#pluv' : temEsp ? '#esp' : '#diario';
   rota();
 }
 
@@ -400,11 +402,11 @@ const XL = (() => {
   const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const enc = new TextEncoder();
-  function zip(files) { // [{nome, txt}]
+  function zip(files) { // [{nome, txt | bin}]
     const partes = [], central = []; let off = 0;
     const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
     files.forEach(f => {
-      const nome = enc.encode(f.nome), dados = enc.encode(f.txt), c = crc32(dados);
+      const nome = enc.encode(f.nome), dados = f.bin || enc.encode(f.txt), c = crc32(dados);
       const loc = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dados.length), ...u32(dados.length), ...u16(nome.length), ...u16(0)]);
       partes.push(loc, nome, dados);
       central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(dados.length), ...u32(dados.length), ...u16(nome.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nome);
@@ -454,7 +456,7 @@ const XL = (() => {
       ...abas.map((a, i) => ({ nome: `xl/worksheets/sheet${i + 1}.xml`, txt: aba(a.linhas, a.larg) }))]);
   }
   function baixar(nome, abas) { const u = URL.createObjectURL(arquivo(abas)); const a = document.createElement('a'); a.href = u; a.download = nome.replace(/[\\/:*?"<>|]/g, ' ') + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
-  return { baixar, arquivo, ST };
+  return { baixar, arquivo, zip, ST };
 })();
 
 // ---------- comum ----------
@@ -621,6 +623,205 @@ async function esImprimir(ls, med, bt) {
   await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
   nomePdf(ls.map(e => e.rod), 'CONTROLE DE ESPESSURA');
   bt.disabled = false; gerando = false; toast('Abrindo a impressão…'); setTimeout(() => window.print(), 300);
+}
+
+// ---------- Diário de Obras - Fiscalização (seção própria nas Permissões) ----------
+// Um diário por dia, somando todas as rodovias. O RDO manda (lançamentos da medição); fotos e espessuras do app só adiantam o dia como provisório.
+const DO_GR = [['PROJ', 'PROJETO EXECUTIVO', 'Projeto'], ['SH', 'SINALIZAÇÃO HORIZONTAL', 'Horizontal'], ['AUX', 'DISPOSITIVOS AUXILIARES', 'Disp. auxiliares'], ['SEG', 'DISPOSITIVOS DE SEGURANÇA', 'Disp. segurança'],
+  ['SV', 'SINALIZAÇÃO VERTICAL', 'Vertical'], ['TEMP', 'SINALIZAÇÃO TEMPORÁRIA', 'Temporária'], ['SEMAF', 'SINALIZAÇÃO SEMAFÓRICA', 'Semafórica'], ['OUTROS', 'OUTROS', 'Outros']];
+const DO_FRASE = { PROJ: 'ELABORAÇÃO DE PROJETO DE SINALIZAÇÃO', SH: 'EXECUÇÃO DA SINALIZAÇÃO HORIZONTAL', AUX: 'EXECUÇÃO DE DISPOSITIVOS AUXILIARES', SEG: 'EXECUÇÃO DE DISPOSITIVOS DE SEGURANÇA',
+  SV: 'EXECUÇÃO DA SINALIZAÇÃO VERTICAL', SEMAF: 'EXECUÇÃO DA SINALIZAÇÃO SEMAFÓRICA', OUTROS: 'EXECUÇÃO DE SERVIÇOS' };
+// Código do item do contrato -> grupo e nome curto do serviço
+const DO_COD = {};
+[['PROJ', '', 'CPU168790'],
+  ['SH', 'PINTURA 0,6 MM', '5213356'], ['SH', 'TERMOPLÁSTICO ASPERSÃO', 'CPU167901'], ['SH', 'PLÁSTICO A FRIO', 'CPU167902 CPU167909 5213412'], ['SH', 'TERMOPLÁSTICO ALTO RELEVO', 'CPU167933'],
+  ['SH', 'SETAS E ZEBRADOS', '5213405 5213409 CPU167953'], ['SH', 'PRÉ-FORMADO', '5214000'], ['SH', 'PINTURA DE MEIO-FIO/CONCRETO', 'CPU167952'], ['SH', 'REMOÇÃO DE PINTURA', '5213830 CPU167954'],
+  ['AUX', 'TACHAS', '5219621 5219629'], ['AUX', 'TACHÕES', '5219643'], ['AUX', 'TACHAS DE LED', 'CPU167955'], ['AUX', 'REMOÇÃO DE TACHAS/TACHÕES', 'CPU167960 CPU167961'],
+  ['SEG', 'DEFENSAS', '3713604 3713605'], ['SEG', 'TERMINAIS DE DEFENSA', 'CPU167963 3713689 3713873'], ['SEG', 'SINALIZADORES REFLETIVOS', 'CPU167989 CPU167992 CPU168006'], ['SEG', 'REMOÇÃO DE DEFENSAS', '3713705'],
+  ['SV', 'INSTALAÇÃO DE PLACAS', 'CPU171951 CPU171696 CPU168280 CPU168315 CPU168317 CPU168531 CPU168533 CPU168536 CPU168538 CPU168590 CPU168591 CPU169027 CPU168604 CPU168652 CPU168650 CPU168648 CPU168646 CPU168645 CPU168649 CPU168606'],
+  ['SV', 'PÓRTICOS E SEMIPÓRTICOS', '5213769 5213776 CPU169036 CPU168655 CPU169041'], ['SV', 'MANUTENÇÃO DE PLACAS', '4915718 4915719 CPU168663'], ['SV', 'REMOÇÃO DE PLACAS', '5213364 CPU168665'],
+  ['SV', 'REMOÇÃO DE PÓRTICOS', '5213660 5213667'], ['SV', 'PAINEL DE MENSAGEM VARIÁVEL', 'CPU169043'],
+  ['TEMP', '', '5212558 5212557 5212560 CPU168672 CPU168673 CPU168674 CPU168675 5213835 5213838 5213383 5213850 5213846'],
+  ['SEMAF', 'SISTEMA SEMAFÓRICO', 'CPU169525 CPU169535 CPU169536 CPU169537 CPU169538 CPU169539 CPU169540 CPU169541 CPU169542']]
+  .forEach(([g, n, cs]) => cs.split(' ').forEach(c => { DO_COD[c] = [g, n]; }));
+const DO_FORA = ['CPU169523', 'CPU169522', 'CPU169521']; // adm. local, base e mobilização são proporcionais: não são serviço do dia
+const DO_CLIMA = [['B', 'BOM'], ['IN', 'INSTÁVEL'], ['C', 'CHUVOSO'], ['IM', 'IMPRATICÁVEL']];
+const DO_FERIADO = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25']; // nacionais de data fixa
+const DO_AGUARDA = 'AGUARDANDO RDO', DO_SEMATIV = 'SEM ATIVIDADE';
+let doMed = null, doSel = '', DO_KM = null;
+const doChuva = new Map(); // 'rodovia|medição' -> null (buscando) | {} (falhou) | { 'dia|TURNO': condição }
+const doRod = s => { const t = String(s || '').trim().toUpperCase().replace(/\s+/g, ' '); return t.replace(/^(SC|BR)[\s.-]*0*(\d+)/, (m, a, n) => a + '-' + n.padStart(3, '0')); };
+const doRodTxt = r => r.replace(/^(SC|BR)-/, '$1 ');
+const doBase = r => (r.match(/^(SC|BR)-\d+/) || [r])[0]; // 'SC-480 / ACESSO OESTE' usa o clima da SC-480
+function doServApp(x) { // foto do app -> grupo e serviço pelo layout da OS e pelo nome do serviço
+  const l = x.layout || '', s = String(x.serv || '').toUpperCase(), t = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/Cilindros/.test(l)) return ['AUX', 'CILINDROS'];
+  if (/Tachas/.test(l) || /TACHA|TACHAO|TACHOES/.test(t)) return ['AUX', /TACHAO|TACHOES/.test(t) ? 'TACHÕES' : 'TACHAS'];
+  if (/Segurança/.test(l) || /DEFENSA/.test(t)) return ['SEG', 'DEFENSAS'];
+  if (/Vertical/.test(l) || /PLACA|VERTICAL/.test(t)) return ['SV', 'INSTALAÇÃO DE PLACAS'];
+  if (/Horizontal/.test(l) || /PINTURA|TERMOPL|PLASTICO/.test(t)) return ['SH', /ACRILICA/.test(t) ? 'PINTURA 0,6 MM' : /Inscri/.test(l) ? 'SETAS E ZEBRADOS' : s];
+  return ['OUTROS', s];
+}
+function doTempo(d, rods, med) { // melhor cenário do dia; por rodovia, a marcação do app vale mais que a busca automática
+  let best = '', org = '', buscando = false;
+  uniq(rods.map(doBase)).forEach(r => {
+    const g = pvGrade(r), app = PE_TURNOS.map(([t]) => g[d + '|' + t]).filter(Boolean).map(c => c.cond);
+    let cs = app, o = 'APP';
+    if (!cs.length) { const a = doChuva.get(r + '|' + med.id); if (a === null) buscando = true; o = 'API'; cs = a ? ['MANHA', 'TARDE'].map(t => a[d + '|' + t]).filter(Boolean) : []; } // sem a noite: madrugada seca não vira tempo BOM
+    cs.forEach(c => { if (!best || PE_RANK[c] < PE_RANK[best]) { best = c; org = o; } });
+  });
+  return { best, org, buscando };
+}
+function doDias(med) {
+  const X = D.diario || {}, hoje = peHoje(), rdos = X.rdo || [];
+  const lanc = rdos.flatMap(f => f.lanc || []), ate = rdos.map(f => f.ate || '').filter(a => a <= med.ate).sort().pop() || '';
+  const osRods = uniq((X.blocos || []).map(b => doRod(b.rod)));
+  return peDias(med).filter(d => d <= hoje).map(d => {
+    const rdo = lanc.filter(l => l.data === d && !DO_FORA.includes(String(l.cod)));
+    const fotos = (X.app || []).filter(a => a.data === d), exec = fotos.filter(a => a.fase === 'D').map(a => [doRod(a.rod), ...doServApp(a)])
+      .concat((X.esp || []).filter(e => peISO(e.data) === d).map(e => [doRod(e.rod), ...(DO_COD[e.cod] || ['SH', ''])]));
+    const itens = rdo.length ? rdo.map(l => [doRod(l.rod), ...(DO_COD[String(l.cod)] || ['OUTROS', 'CÓDIGO ' + l.cod])]) : exec;
+    const st = rdo.length ? 'rdo' : exec.length || fotos.length ? 'prov' : d <= ate ? 'sem' : 'pend';
+    const grupos = new Set(), lin = new Map();
+    itens.forEach(([r, g, s]) => { grupos.add(g); if (g === 'TEMP') return; const k = r + '|' + g, v = lin.get(k) || []; if (s && !v.includes(s)) v.push(s); lin.set(k, v); });
+    const textos = [...lin].map(([k, v]) => { const [r, g] = k.split('|'), no = /^(ACESSO|CONTORNO|ENTR)/.test(r); return `${DO_FRASE[g]} ${g === 'PROJ' ? (no ? 'DO' : 'DA') : no ? 'NO' : 'NA'} ${doRodTxt(r)}${v.length ? ' - ' + v.join(' / ') : ''}`; });
+    const rods = uniq(itens.map(i => i[0])), marc = uniq((D.pluv || []).filter(p => peISO(p.data) === d).map(p => p.rod));
+    const usar = rods.length ? rods : uniq(osRods.concat(marc.map(doRod))), tp = doTempo(d, usar, med), al = [];
+    if (st === 'prov') al.push(exec.length ? 'Provisório pelo app: falta lançar o RDO' : 'Só foto do ANTES no app: falta o RDO');
+    if (st === 'pend' && d < hoje) al.push('Sem RDO lançado');
+    if (rdo.length) { const fora = uniq(exec.map(e => e[0])).filter(r => !rods.some(x => doBase(x) === doBase(r))); if (fora.length) al.push('App tem execução na ' + fora.map(doRodTxt).join(', ') + ' sem RDO neste dia'); }
+    if (rods.length && tp.best === 'IM') al.push('Serviço executado com tempo IMPRATICÁVEL: conferir');
+    const sem = new Date(d + 'T12:00:00').getDay();
+    if (st === 'sem' && tp.best === 'B' && sem > 0 && sem < 6 && !DO_FERIADO.includes(d.slice(5))) al.push('Dia útil sem atividade com tempo BOM: conferir');
+    if (!tp.best && !tp.buscando) al.push('Sem registro de clima');
+    const naoFinal = st === 'prov' || st === 'pend';
+    return { d, st, tempo: tp.best, org: tp.org, buscando: tp.buscando, usar, al, grupos, textos: textos.length ? textos : [st === 'sem' ? DO_SEMATIV : st === 'rdo' ? 'SINALIZAÇÃO TEMPORÁRIA' : DO_AGUARDA],
+      final: naoFinal ? { grupos: new Set(), textos: [DO_AGUARDA] } : null };
+  });
+}
+// Chuva automática (Open-Meteo, a mesma fonte e os mesmos limites da medição): só para rodovia sem marcação no app
+function doPonto(r) {
+  const ts = (DO_KM || []).filter(t => t.r === r), ps = ts.flatMap(t => t.p); if (!ps.length) return null;
+  const b = ((D.diario || {}).blocos || []).find(x => doRod(x.rod) === r), alvo = b && b.ki !== '' ? (+b.ki + +b.kf) / 2 : ps[Math.floor(ps.length / 2)][0];
+  return ps.reduce((m, p) => Math.abs(p[0] - alvo) < Math.abs(m[0] - alvo) ? p : m);
+}
+async function doBuscarChuva(dias, med) {
+  if (!DO_KM) { try { DO_KM = (await (await fetch('../dados/km.json')).json()).t; } catch (e) { return; } }
+  const falta = uniq(dias.filter(x => !x.tempo || x.org === 'API' || x.usar.length > 1).flatMap(x => x.usar.map(doBase))).filter(r => !doChuva.has(r + '|' + med.id));
+  if (!falta.length) return;
+  falta.forEach(r => doChuva.set(r + '|' + med.id, null));
+  const hoje = peHoje(), agora = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 13), fim = med.ate < hoje ? med.ate : hoje;
+  await Promise.all(falta.map(async r => {
+    const k = r + '|' + med.id, p = doPonto(r); if (!p) { doChuva.set(k, {}); return; }
+    try {
+      const q = `latitude=${p[1].toFixed(4)}&longitude=${p[2].toFixed(4)}&start_date=${med.de}&end_date=${fim}&hourly=precipitation&timezone=America%2FSao_Paulo`;
+      const j = await (await fetch('https://historical-forecast-api.open-meteo.com/v1/forecast?' + q)).json(), t = {}, o = {};
+      j.hourly.time.forEach((h, i) => { const hr = +h.slice(11, 13), v = j.hourly.precipitation[i], tu = hr >= 6 && hr < 12 ? 'MANHA' : hr >= 12 && hr < 18 ? 'TARDE' : ''; if (!tu) return; const c = h.slice(0, 10) + '|' + tu; (t[c] = t[c] || []).push(h.slice(0, 13) < agora ? v : null); });
+      Object.entries(t).forEach(([c, v]) => { if (v.some(x => x == null)) return; const mm = v.reduce((a, b) => a + b, 0); o[c] = mm >= 5 ? 'IM' : mm >= 1 ? 'C' : mm >= .5 ? 'IN' : 'B'; }); // turno incompleto não conta
+      doChuva.set(k, o);
+    } catch (e) { doChuva.set(k, {}); setTimeout(() => doChuva.delete(k), 60000); }
+  }));
+  diario();
+}
+function diario() {
+  if (!doMed) doMed = peMedAtual();
+  const med = MED.find(m => m.id === doMed) || MED[0], dias = doDias(med), falta = dias.filter(x => x.final).length;
+  if (!dias.some(x => x.d === doSel)) doSel = (dias.filter(x => x.st === 'rdo' || x.st === 'prov').pop() || dias[dias.length - 1] || {}).d || '';
+  const ST_DO = { rdo: ['RDO', 'rdo'], prov: ['Provisório', 'prov'], sem: ['Sem atividade', 'sem'], pend: ['Aguardando RDO', 'pend'] }, atual = dias.find(x => x.d === doSel);
+  $('diario').innerHTML = `<div><h2>Diário de Obras - Fiscalização</h2><p class="sub">Um diário por dia, somando todas as rodovias do contrato. Atualiza sozinho a cada 2 min.</p></div>
+    <div class="pr"><b>Como preenche:</b> o RDO lançado na medição manda. Até ele chegar, as fotos do app adiantam o dia como provisório, só aqui na tela. O tempo é o melhor cenário do dia entre as rodovias com serviço (1º marcação do app, 2º busca automática de chuva).</div>
+    <div class="fbar"><label>Medição<select id="do-med">${MED.map(m => `<option value="${m.id}"${m.id === med.id ? ' selected' : ''}>${esc(m.t)}</option>`).join('')}</select></label>
+    <button class="bt pri" id="do-xls" type="button"${dias.length ? '' : ' disabled'}>Baixar Excel (uma aba por dia)</button><button class="bt pri" id="do-pdf" type="button"${dias.length ? '' : ' disabled'}>Gerar PDF</button></div>
+    ${falta ? `<p class="note al">${falta} dia(s) ainda sem RDO. No Excel e no PDF eles saem como "${DO_AGUARDA}": não envie à fiscalização antes de completar.</p>` : ''}
+    <div class="dog"><div class="card doc"><div class="scroll"><table class="dotb"><thead><tr><th>Dia</th><th>Tempo</th><th>Situação</th>${DO_GR.map(g => `<th>${g[2]}</th>`).join('')}<th class="t">5- Considerações</th></tr></thead><tbody>
+    ${dias.map(x => `<tr data-d="${x.d}" class="${x.d === doSel ? 'sel' : ''} s-${x.st}" tabindex="0"><td class="d">${x.d.slice(8)}/${x.d.slice(5, 7)}<small>${PE_SEM[new Date(x.d + 'T12:00:00').getDay()].toLowerCase()}</small></td>
+      <td>${x.tempo ? `<span class="tp ${x.tempo}">${PE_COND[x.tempo]}</span><small>${x.org}</small>` : x.buscando ? '<small>buscando…</small>' : '—'}</td><td><span class="dos ${ST_DO[x.st][1]}">${ST_DO[x.st][0]}</span></td>
+      ${DO_GR.map(g => `<td class="mx">${x.grupos.has(g[0]) ? 'X' : ''}</td>`).join('')}<td class="t">${x.textos.map(esc).join('<br>')}${x.al.map(a => `<div class="al">&#9888; ${esc(a)}</div>`).join('')}</td></tr>`).join('') || '<tr><td colspan="12">A medição ainda não começou.</td></tr>'}
+    </tbody></table></div></div>
+    <div class="card dov">${atual ? `<h3>Folha do dia ${fmtD(atual.d)}</h3><div class="dofw">${doHtml(atual, .345)}</div>${atual.final ? '<p class="note">A folha final só é preenchida quando o RDO do dia for lançado.</p>' : ''}` : ''}</div></div>`;
+  $('do-med').onchange = e => { doMed = e.target.value; doSel = ''; diario(); };
+  $('do-xls').onclick = e => doExcel(dias, med, e.currentTarget); $('do-pdf').onclick = e => doPdf(dias, med, e.currentTarget);
+  $('diario').querySelectorAll('tr[data-d]').forEach(t => { const f = () => { doSel = t.dataset.d; diario(); }; t.onclick = f; t.onkeydown = e => { if (e.key === 'Enter') f(); }; });
+  doBuscarChuva(dias, med);
+}
+// ---------- folha: um único desenho (linhas e colunas do modelo) para tela, PDF e Excel ----------
+const DO_L = [4.8, 4.8, 6, 6, 4.8, 4.8, 6.8, 6.6, 8.4, 6, 7.6, 6.6, 7.2, 5.2, 6.2, 9.8, 5.2, 8.8, 8.8, 8.8, 11.2, 11.2, 8.8, 10.8];
+const DO_A = Array.from({ length: 86 }, (_, i) => ({ 5: 33, 14: 22.8, 17: 18, 24: 39.75, 25: 56.25, 29: 45, 30: 65.25, 84: 22, 85: 22, 86: 22 }[i + 1] || (i < 30 ? 15.6 : 13.2)));
+const DO_X = DO_L.reduce((a, w) => a.concat(a[a.length - 1] + Math.round(w * 7)), [0]), DO_Y = DO_A.reduce((a, h) => a.concat(a[a.length - 1] + h * 4 / 3), [0]);
+const DO_IMG = [{ src: '../sie.png', x: 64, y: 2, h: 118 }, { src: '../logo.png', x: DO_X[20] + 36, y: 27, h: 54 }];
+const DO_MES = 'JANEIRO FEVEREIRO MARÇO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO'.split(' ');
+function doCaixas(x) {
+  const f = x.final || x, c = [], C8 = [[1, 4], [5, 7], [8, 10], [11, 13], [14, 16], [17, 19], [20, 22], [23, 24]];
+  const p = (r1, c1, r2, c2, v = '', o = {}) => c.push({ r1, c1, r2, c2, v, sz: 12, b: 1, h: 'center', vt: 'center', bd: 'ltrb', un: 1, ...o });
+  const tit = (r, v) => p(r, 1, r, 24, v, { h: 'left', bd: '' });
+  p(2, 9, 4, 20, 'DIÁRIO DE OBRAS', { sz: 26 });
+  p(7, 2, 14, 16, 'EXECUÇÃO DOS SERVIÇOS DE SINALIZAÇÃO HORIZONTAL E VERTICAL NA MALHA RODOVIÁRIA SOB JURISDIÇÃO DA COORDENADORIA REGIONAL NORTE - SIE/CRNOR', { sz: 11.5 });
+  p(8, 19, 8, 20, 'DATA:'); p(8, 21, 8, 23, `${x.d.slice(8)}.${DO_MES[+x.d.slice(5, 7) - 1]}.${x.d.slice(2, 4)}`);
+  p(11, 19, 12, 20, 'CONTRATO:'); p(11, 21, 12, 23, 'CT 071/2026');
+  p(16, 1, 16, 12, 'EMPRESA'); p(17, 1, 17, 12, 'SINASC SINALIZAÇÃO E CONSTRUÇÃO DE RODOVIAS LTDA.', { sz: 11 }); p(16, 18, 16, 24, 'SUPERVISORA'); p(17, 18, 17, 24);
+  p(19, 1, 19, 12, 'TEMPO (clima)'); DO_CLIMA.forEach(([k, n], i) => p(20, 1 + 3 * i, 20, 3 + 3 * i, n, { am: x.tempo === k, sz: 11 }));
+  const sem = new Date(x.d + 'T12:00:00').getDay(); p(19, 18, 19, 24, 'DIA DA SEMANA'); [...'DSTQQSS'].forEach((s, i) => p(20, 18 + i, 20, 18 + i, s, { am: i === sem }));
+  tit(23, '1- SERVIÇOS DESENVOLVIDOS NO PERÍODO'); DO_GR.forEach(([g, n], i) => { p(24, C8[i][0], 24, C8[i][1], n, { sz: 11 }); p(25, C8[i][0], 25, C8[i][1], f.grupos.has(g) ? 'X' : '', { sz: 16 }); });
+  tit(28, '2- EVENTOS COM REGISTROS'); ['EQUIPAMENTO', 'PESSOAL', 'INSTALAÇÕES', 'CRONOGRAMA FÍSICO', 'QUALIDADE', 'ATENDIMENTO À FISCALIZAÇÃO', 'ADMINISTRAÇÃO DA OBRA', 'MEIO AMBIENTE'].forEach((n, i) => { p(29, C8[i][0], 29, C8[i][1], n, { sz: 11 }); p(30, C8[i][0], 30, C8[i][1]); });
+  p(33, 1, 33, 24, '3- COMENTÁRIOS DA SUPERVISORA', { h: 'left', bd: 'b' }); p(46, 1, 46, 24, '4- COMENTÁRIOS DA FISCALIZAÇÃO DO SIE/CRNOR', { h: 'left', bd: 'b' });
+  tit(60, '5- CONSIDERAÇÕES DA CONSTRUTORA'); p(61, 1, 83, 24, '', { un: 0 });
+  let ts = f.textos; if (ts.length > 22) ts = [...ts.slice(0, 21), ts.slice(21).join('; ')]; // cabe sempre em uma folha
+  ts.forEach((t, i) => { const r = 62 + i * (ts.length <= 11 ? 2 : 1); p(r, 1, r, 24, t, { sz: 11, b: 0, h: 'left', bd: '', ind: 1 }); });
+  [[1, 9, 'Eng.º da Construtora'], [10, 17, 'Eng.º da Supervisora'], [18, 24, 'Eng.º Fiscal do SIE/CRNOR']].forEach(([a, b, n]) => p(84, a, 86, b, n, { sz: 10, vt: 'top' }));
+  return c;
+}
+function doHtml(x, k) { // desenha no tamanho natural e reduz: a letra não desalinha
+  const n = v => v.toFixed(2) + 'px', j = { left: 'flex-start', center: 'center' };
+  return `<div class="dofx" style="width:${n(DO_X[24] * k + 1)};height:${n(DO_Y[86] * k + 1)}"><div class="dof" style="transform:scale(${k.toFixed(5)});width:${n(DO_X[24])};height:${n(DO_Y[86])}">${DO_IMG.map(i => `<img src="${i.src}" alt="" style="left:${n(i.x)};top:${n(i.y)};height:${n(i.h)}">`).join('')}${doCaixas(x).map(c => {
+    const L0 = DO_X[c.c1 - 1], T0 = DO_Y[c.r1 - 1], bl = ['l:left', 't:top', 'r:right', 'b:bottom'].filter(s => c.bd.includes(s[0])).map(s => `border-${s.slice(2)}:${n(1.4)} solid #000`).join(';');
+    return `<div style="left:${n(L0)};top:${n(T0)};width:${n(DO_X[c.c2] - L0 + (c.bd ? 1.4 : 0))};height:${n(DO_Y[c.r2] - T0 + (c.bd ? 1.4 : 0))};font-size:${n(c.sz * 4 / 3)};font-weight:${c.b ? 700 : 400};justify-content:${j[c.h]};text-align:${c.h};align-items:${c.vt === 'top' ? 'flex-start' : 'center'};padding:${c.vt === 'top' ? '4px' : 0} ${n(c.ind ? 10 : 3)} 0;${bl}${c.am ? ';background:#FFFF00' : ''}"><span>${esc(c.v)}</span></div>`; }).join('')}</div></div>`;
+}
+const doNome = med => `SIE CRNORTE · DIÁRIO DE OBRAS - FISCALIZAÇÃO · MEDIÇÃO ${med.id}`;
+async function doPdf(dias, med, bt) {
+  bt.disabled = true; gerando = true;
+  $('print').innerHTML = dias.map(x => `<div class="pp dob">${doHtml(x, Math.min(188 / DO_X[24], 272 / DO_Y[86]) * 96 / 25.4)}</div>`).join('');
+  await Promise.all([...$('print').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  document.title = doNome(med); bt.disabled = false; gerando = false; toast('Abrindo a impressão… em Destino, escolha "Salvar como PDF".'); setTimeout(() => window.print(), 300);
+}
+async function doExcel(dias, med, bt) {
+  bt.disabled = true;
+  try {
+    const x = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = 'http://schemas.openxmlformats.org/', col = n => String.fromCharCode(64 + n);
+    const imgs = await Promise.all(DO_IMG.map(async i => { const b = await (await fetch(i.src)).blob(), m = await createImageBitmap(b); return { bin: new Uint8Array(await b.arrayBuffer()), w: i.h * m.width / m.height }; }));
+    const reg = () => { const l = []; return { l, id: s => { let i = l.indexOf(s); if (i < 0) i = l.push(s) - 1; return i; } }; };
+    const fontes = reg(), bordas = reg(), xfs = reg();
+    fontes.id('<font><sz val="11"/><name val="Calibri"/></font>') /* 1ª fonte define a largura das colunas */; bordas.id('<border><left/><right/><top/><bottom/><diagonal/></border>'); xfs.id('<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>');
+    const folhas = dias.map(dd => {
+      const g = {}, uns = []; const cel = (r, c) => g[r + ',' + c] || (g[r + ',' + c] = { bd: '' });
+      doCaixas(dd).forEach(b => {
+        for (let r = b.r1; r <= b.r2; r++) for (let c = b.c1; c <= b.c2; c++) { const q = cel(r, c); if (c === b.c1 && b.bd.includes('l')) q.bd += 'l'; if (c === b.c2 && b.bd.includes('r')) q.bd += 'r'; if (r === b.r1 && b.bd.includes('t')) q.bd += 't'; if (r === b.r2 && b.bd.includes('b')) q.bd += 'b'; if (b.un) q.e = b; }
+        if (b.un) { cel(b.r1, b.c1).v = b.v; if (b.r1 !== b.r2 || b.c1 !== b.c2) uns.push(`${col(b.c1)}${b.r1}:${col(b.c2)}${b.r2}`); }
+      });
+      const linhas = DO_A.map((h, i) => { const r = i + 1; let s = '';
+        for (let c = 1; c <= 24; c++) { const q = g[r + ',' + c]; if (!q || (!q.e && !q.bd)) continue; const e = q.e || {};
+          const fo = fontes.id(`<font>${e.b ? '<b/>' : ''}<sz val="${e.sz || 11}"/><name val="Arial"/></font>`), lado = (k, n) => q.bd.includes(k) ? `<${n} style="thin"><color rgb="FF000000"/></${n}>` : `<${n}/>`;
+          const bo = bordas.id(`<border>${lado('l', 'left')}${lado('r', 'right')}${lado('t', 'top')}${lado('b', 'bottom')}<diagonal/></border>`);
+          const st = xfs.id(`<xf numFmtId="0" fontId="${fo}" fillId="${e.am ? 2 : 0}" borderId="${bo}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${e.h || 'left'}" vertical="${e.vt || 'center'}"${e.ind ? ' indent="1" shrinkToFit="1"' : ' wrapText="1"'}/></xf>`);
+          s += q.v ? `<c r="${col(c)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(q.v)}</t></is></c>` : `<c r="${col(c)}${r}" s="${st}"/>`; }
+        return `<row r="${r}" ht="${h}" customHeight="1">${s}</row>`; }).join('');
+      return `${H}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" zoomScale="80" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="13.2"/><cols>${DO_L.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${linhas}</sheetData><mergeCells count="${uns.length}">${uns.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.35" right="0.35" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>`;
+    });
+    const emu = v => Math.round(v * 9525), ancora = i => { const I = DO_IMG[i]; let c = 0, r = 0; while (DO_X[c + 1] <= I.x) c++; while (DO_Y[r + 1] <= I.y) r++;
+      return `<xdr:oneCellAnchor><xdr:from><xdr:col>${c}</xdr:col><xdr:colOff>${emu(I.x - DO_X[c])}</xdr:colOff><xdr:row>${r}</xdr:row><xdr:rowOff>${emu(I.y - DO_Y[r])}</xdr:rowOff></xdr:from><xdr:ext cx="${emu(imgs[i].w)}" cy="${emu(I.h)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Logo ${i + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`; };
+    const des = `${H}<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships">${ancora(0)}${ancora(1)}</xdr:wsDr>`;
+    const RT = NS + 'officeDocument/2006/relationships/', CT = 'application/vnd.openxmlformats-', rels = l => `${H}<Relationships xmlns="${NS}package/2006/relationships">${l.map(([t, a], i) => `<Relationship Id="rId${i + 1}" Type="${RT}${t}" Target="${a}"/>`).join('')}</Relationships>`;
+    const n = dias.length, seq = dias.map((_, i) => i + 1);
+    const blob = XL.zip([
+      { nome: '[Content_Types].xml', txt: `${H}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="${CT}package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="${CT}officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}officedocument.spreadsheetml.styles+xml"/>${seq.map(i => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${CT}officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing${i}.xml" ContentType="${CT}officedocument.drawing+xml"/>`).join('')}</Types>` },
+      { nome: '_rels/.rels', txt: rels([['officeDocument', 'xl/workbook.xml']]) },
+      { nome: 'xl/workbook.xml', txt: `${H}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheets>${dias.map((q, i) => `<sheet name="D.O ${q.d.slice(8)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${dias.map((q, i) => `<definedName name="_xlnm.Print_Area" localSheetId="${i}">'D.O ${q.d.slice(8)}'!$A$1:$X$86</definedName>`).join('')}</definedNames></workbook>` },
+      { nome: 'xl/_rels/workbook.xml.rels', txt: rels([...seq.map(i => ['worksheet', `worksheets/sheet${i}.xml`]), ['styles', 'styles.xml']]) },
+      { nome: 'xl/styles.xml', txt: `${H}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="${fontes.l.length}">${fontes.l.join('')}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="${bordas.l.length}">${bordas.l.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.l.length}">${xfs.l.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` },
+      { nome: 'xl/media/image1.png', bin: imgs[0].bin }, { nome: 'xl/media/image2.png', bin: imgs[1].bin },
+      ...folhas.flatMap((t, i) => [{ nome: `xl/worksheets/sheet${i + 1}.xml`, txt: t }, { nome: `xl/worksheets/_rels/sheet${i + 1}.xml.rels`, txt: rels([['drawing', `../drawings/drawing${i + 1}.xml`]]) },
+        { nome: `xl/drawings/drawing${i + 1}.xml`, txt: des }, { nome: `xl/drawings/_rels/drawing${i + 1}.xml.rels`, txt: rels([['image', '../media/image1.png'], ['image', '../media/image2.png']]) }])]);
+    const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = doNome(med) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  } catch (e) { console.error(e); toast('Não consegui montar o Excel. Atualize a página e tente de novo.'); } finally { bt.disabled = false; }
 }
 
 USU ? carregar() : telaLogin();

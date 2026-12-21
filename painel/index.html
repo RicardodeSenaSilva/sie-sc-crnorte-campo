@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://historical-forecast-api.open-meteo.com https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Painel · SIE CRNORTE</title>
@@ -26,6 +26,7 @@
  <a href="#retro" data-v="retro" hidden>Retrorrefletividade</a>
  <a href="#pluv" data-v="pluv" hidden>Pluviométrico</a>
  <a href="#esp" data-v="esp" hidden>Controle de Espessura</a>
+ <a href="#diario" data-v="diario" hidden>Diário de Obras - Fiscalização</a>
  <span class="sp"></span><span class="demo" id="quem"></span>
  <button class="navbt" id="recarregar" type="button">Atualizar dados</button>
  <button class="navbt" id="sair" type="button">Sair</button>
@@ -75,6 +76,7 @@
  <section class="view" id="v-retro"><div class="pg"><div class="wrap" id="retro"></div></div></section>
  <section class="view" id="v-pluv"><div class="pg"><div class="wrap" id="pluv"></div></div></section>
  <section class="view" id="v-esp"><div class="pg"><div class="wrap" id="esp"></div></div></section>
+ <section class="view" id="v-diario"><div class="pg"><div class="wrap" id="diario"></div></div></section>
 </main>
 <footer class="rod"><span id="fonte">Fonte: ordens de serviço, planilha de trechos CRNOR e registros do app de campo.</span><span>Atualizado em <b id="atu">—</b> · sinasc.com.br</span></footer>
 <div id="print" aria-hidden="true"></div>
