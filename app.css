@@ -214,3 +214,5 @@ main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
 .li{width:100%;display:grid;grid-template-columns:96px 1fr 70px;gap:8px;padding:10px 16px;border:0;border-bottom:1px solid #EEE;background:#fff;font-size:13px;align-items:center;text-align:left}
 .li .c{font:700 11.5px Arial}.li .e{font:800 15px Raleway,Arial;text-align:right}.li .e.q{font:700 11px Arial;color:#B83832}.li.s{background:#FFF6CC}
 .ops6{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ops6 button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:12px}.ops6 .s{outline:3px solid #1E1E1E;background:#FFF3B0}
+.bt.exc{display:block;width:100%;margin-top:8px;background:#fff;color:#B83832;border:1px solid #B83832}
+.abas button{min-width:0;overflow:hidden}.abas button[data-a="pluv"]{font-size:9.5px;letter-spacing:-.2px}

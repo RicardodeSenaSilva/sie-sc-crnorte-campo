@@ -237,3 +237,4 @@ table.dotb small{display:block;font-weight:400;font-size:10px;color:#666}table.d
 .card.dov h3{margin:0 0 10px;font:800 14px Raleway,Arial}.dofw{overflow:auto;border:1px solid var(--line);padding:12px;background:#fff}
 .dofx{margin:0 auto;overflow:hidden}.dof{transform-origin:0 0;position:relative;background:#fff;color:#000;font-family:Arial,sans-serif;line-height:1.1}.dof>div{position:absolute;display:flex;box-sizing:border-box}.dof>img{position:absolute;width:auto;max-width:none;max-height:none}
 @media print{.pp.dob{display:block;height:274mm;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.blkp h3 .pvdel{margin-left:auto;font-size:12px;padding:4px 10px;background:#fff;color:#B83832;border:1px solid #B83832}

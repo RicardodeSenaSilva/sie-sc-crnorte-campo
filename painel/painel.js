@@ -491,7 +491,7 @@ function pvGrade(rod) { // mesma regra da medição: última de cada pessoa; ent
 function pvBlocos() {
   const m = new Map();
   (D.blocos || []).forEach(b => { const x = m.get(b.rod) || { rod: b.rod, os: [] }; if (!x.os.includes(b.os)) x.os.push(b.os); m.set(b.rod, x); });
-  [...(D.pluv || []).map(r => r.rod), ...peIns('pluv')].forEach(r => { if (r && !m.has(r)) m.set(r, { rod: r, os: [] }); });
+  [...(D.pluv || []).map(r => r.rod), ...peIns('pluv')].forEach(r => { if (r && !m.has(r)) m.set(r, { rod: r, os: [], ins: peIns('pluv').includes(r) }); });
   return [...m.values()];
 }
 function pluvio() {
@@ -511,7 +511,7 @@ function pluvio() {
     <div class="kpis kp2"><div class="k"><b>${bs.length}</b><span>rodovias</span></div><div class="k"><b>${diasApp}</b><span>dias informados no APP</span></div><div class="k"><b>${ruins}</b><span>turnos C ou IM</span></div></div>
     <div class="lgp">${Object.entries(PE_COND).map(([k, t]) => `<span><i class="${k}">${k}</i>${t}</span>`).join('')}<span>Dia de hoje em amarelo · clique num turno para marcar pelo escritório</span></div>
     ${bs.map(b => { const g = grades[b.rod];
-      return `<div class="blkp" data-rod="${esc(b.rod)}"><h3>${esc(nomeRod(b.rod))}<span>${esc(b.os.length ? 'OS ' + b.os.join(', ') : 'Sem OS')}</span></h3><div class="scroll"><table class="pv"><colgroup><col style="width:150px"></colgroup>${cab}
+      return `<div class="blkp" data-rod="${esc(b.rod)}"><h3>${esc(nomeRod(b.rod))}<span>${esc(b.os.length ? 'OS ' + b.os.join(', ') : 'Sem OS')}</span>${b.ins ? `<button class="bt pvdel" type="button" data-del="${esc(b.rod)}">Excluir rodovia</button>` : ''}</h3><div class="scroll"><table class="pv"><colgroup><col style="width:150px"></colgroup>${cab}
       ${PE_TURNOS.map(([k, tn]) => `<tr><td class="k">${tn}</td>${dias.map(d => { const c = g[d + '|' + k], fu = d > hoje; return `<td class="${c ? c.cond : ''}${fu ? ' fu' : ' ed'}"${fu ? '' : ` data-d="${d}" data-t="${k}" title="${c ? esc(c.quem.join(', ')) : 'Clique para marcar'}"`}>${c ? c.cond : ''}</td>`; }).join('')}</tr>`).join('')}
       <tr class="sp"><td class="k">PRECIPITAÇÃO (mm)</td><td colspan="${dias.length}"></td></tr>
       ${PE_TURNOS.map(([k, , tc]) => `<tr><td class="k">${tc}</td>${dias.map(d => { const c = g[d + '|' + k]; return `<td>${c && c.mm !== '' ? String(c.mm).replace('.', ',') : ''}</td>`; }).join('')}</tr>`).join('')}
@@ -522,6 +522,9 @@ function pluvio() {
   $('pv-rod').onchange = e => { pvRod = e.target.value; pluvio(); };
   $('pv-xls').onclick = () => pvExcel(bs, med, dias, grades);
   $('pv-insb').onclick = () => { const r = $('pv-ins').value; if (!r) { toast('Escolha a rodovia.'); return; } const l = peIns('pluv'); if (!l.includes(r)) l.push(r); try { localStorage.setItem('painel_ins_pluv', JSON.stringify(l)); } catch (e) {} pvRod = ''; pluvio(); document.querySelector(`.blkp[data-rod="${CSS.escape(r)}"]`)?.scrollIntoView({ block: 'center' }); };
+  $('pluv').querySelectorAll('[data-del]').forEach(bt => bt.onclick = () => { const r = bt.dataset.del, n = (D.pluv || []).filter(x => x.rod === r && x.cond).length;
+    if (n) { toast(`Não dá para excluir: ${nomeRod(r)} já tem ${n} lançamento(s). Os dados ficam guardados.`); return; }
+    try { localStorage.setItem('painel_ins_pluv', JSON.stringify(peIns('pluv').filter(x => x !== r))); } catch (e) {} pvRod = ''; pluvio(); toast(`${nomeRod(r)} saiu da lista.`); });
   $('pluv').querySelectorAll('td.ed').forEach(td => td.onclick = () => pvMarcar(td.closest('.blkp').dataset.rod, td.dataset.d, td.dataset.t));
 }
 function pvMarcar(rod, d, t) {
