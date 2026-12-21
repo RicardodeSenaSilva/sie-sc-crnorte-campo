@@ -14,7 +14,7 @@ const CFG = window.CFG || {};
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '15 (21/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '16 (21/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -360,6 +360,7 @@ function telaPonto() {
   const reg = REG[p.id] || {};
   const als = FOTOS.filter(f => f.ponto === p.id).flatMap(f => f.alertas.map(a => `${f.rotulo}: ${a}`));
   tela.innerHTML = `<div class="vol"><button id="volta" aria-label="Voltar">‹</button><div><b>${esc(p.it.rod)} km ${esc(p.km)}</b><span>${esc(p.it.serv)} · ${ST[situacao(p.id)].t}</span></div></div>
+   <div class="pad" style="padding-bottom:0"><a class="bt pri rota larga" href="${rotaUrl(p.lat, p.lon)}" target="_blank" rel="noopener">${ICO_ROTA}Ir até este ponto (Google Maps)</a></div>
    <div class="slots">${slotsDe(p.it.layout).map(slot).join('')}</div>
    ${als.length ? `<div class="card pad" style="margin:0 14px 14px;border-color:#F6882A"><b>Alertas para o escritório conferir</b><br>${als.map(esc).join('<br>')}</div>` : ''}
    <div class="card form"><label>Quantidade executada (opcional)<input id="r-qtd" inputmode="decimal" value="${esc(reg.qtd || '')}" placeholder="Ex.: 120 un ou 85,5 m²"></label>
@@ -379,6 +380,19 @@ function telaPonto() {
   const guarda = () => salvar('reg', { ponto: p.id, qtd: $('#r-qtd').value, obs: $('#r-obs').value, em: new Date().toISOString() }).then(recarregar);
   $('#r-qtd').onchange = guarda; $('#r-obs').onchange = guarda;
 }
+// Rota até o ponto: abre o Google Maps (app no Android) com o destino; a origem é onde o celular está
+const rotaUrl = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${(+lat).toFixed(6)},${(+lon).toFixed(6)}&travelmode=driving`;
+const ICO_ROTA = '<svg viewBox="0 0 24 24"><path d="M12 2 4 20l8-4 8 4z"/></svg>';
+function cartaoMapa(m, titulo, sub, cor, abrir, lat, lon, txtAbrir) {
+  const mw = m.getContainer().parentElement; let c = mw.querySelector('.cartao');
+  if (!c) { c = document.createElement('div'); c.className = 'cartao'; mw.appendChild(c); }
+  c.innerHTML = `<button type="button" class="cx" aria-label="Fechar">×</button><div class="ct"><i class="dot" style="background:${cor}"></i><div><b>${esc(titulo)}</b><span>${esc(sub)}</span></div></div>
+    <div class="cb"><button type="button" class="bt" id="c-abrir">${esc(txtAbrir || 'Abrir ponto')}</button><a class="bt pri rota" href="${rotaUrl(lat, lon)}" target="_blank" rel="noopener">${ICO_ROTA}Ir até aqui</a></div>`;
+  c.hidden = false; mw.classList.add('cc');
+  c.querySelector('.cx').onclick = () => { c.hidden = true; mw.classList.remove('cc'); };
+  c.querySelector('#c-abrir').onclick = abrir;
+  if (!m._fechaCartao) { m._fechaCartao = true; m.on('click', () => { const k = mw.querySelector('.cartao'); if (k) k.hidden = true; mw.classList.remove('cc'); }); }
+}
 let mapa = null;
 function telaMapa() {
   tela.innerHTML = '<div class="mw"><div id="mapa" class="mapa"></div><div class="leg">' + Object.values(ST).map(s => `<div><i class="dot" style="background:${s.c}"></i>${s.t}</div>`).join('') + '<div><i class="dot" style="background:#1A73E8"></i>Você (ao vivo)</div></div></div>';
@@ -388,10 +402,10 @@ function telaMapa() {
   const grupo = [];
   DADOS.os.forEach(o => o.itens.forEach(it => {
     grupo.push(L.polyline(it.g, { color: it.cor, weight: 7 }).addTo(mapa).bindTooltip(esc(`${it.serv} · ${it.rod}`)));
-    it.pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 9, color: '#fff', weight: 2, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); }));
+    it.pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 9, color: '#fff', weight: 2, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa).on('click', ev => { L.DomEvent.stop(ev); const q = { ...p, it, os: o }; cartaoMapa(mapa, `${it.rod} km ${p.km}`, `${it.serv} · ${ST[situacao(p.id)].t}`, ST[situacao(p.id)].c, () => { aba = 'pontos'; marcarAba(); abrirPonto(q.id); }, p.lat, p.lon); }));
   }));
   todosExtras().map(pontoExtra).forEach(p => grupo.push(L.circleMarker([p.lat, p.lon], { radius: 9, color: COR_EXTRA, weight: 3, fillColor: ST[situacao(p.id)].c, fillOpacity: 1 }).addTo(mapa)
-    .bindTooltip(esc(`${p.it.serv} · km ${p.km}`)).on('click', () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); })));
+    .bindTooltip(esc(`${p.it.serv} · km ${p.km}`)).on('click', ev => { L.DomEvent.stop(ev); cartaoMapa(mapa, `${p.it.rod} km ${p.km}`, `Ponto adicional · ${p.it.serv} · ${ST[situacao(p.id)].t}`, ST[situacao(p.id)].c, () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); }, p.lat, p.lon); })));
   if (grupo.length) mapa.fitBounds(L.featureGroup(grupo).getBounds(), { padding: [30, 30], animate: false }); else mapa.setView([-26.3, -49.2], 9);
   camadaKm(mapa);
   const bn = L.control({ position: 'bottomright' });
@@ -599,7 +613,7 @@ function telaRetro() {
   RETRO.trechos.forEach(t => {
     g.push(L.polyline(t.g, { color: '#FFCC00', weight: 6 }).addTo(mapaR).bindTooltip(esc(`${t.serv} · ${t.rod}`)));
     t.est.forEach(e => L.circleMarker([e.lat, e.lon], { radius: 10, color: '#1E1E1E', weight: 2, fillColor: SR[sitEst({ ...e, t }, aval)].c, fillOpacity: 1 })
-      .addTo(mapaR).bindTooltip(esc(`km ${e.km}`)).on('click', () => { estAberta = e.id; desenhar(); }));
+      .addTo(mapaR).bindTooltip(esc(`km ${e.km}`)).on('click', ev => { L.DomEvent.stop(ev); cartaoMapa(mapaR, `${t.rod} km ${e.km}`, `Estação de retro · ${SR[sitEst({ ...e, t }, aval)].t}`, SR[sitEst({ ...e, t }, aval)].c, () => { estAberta = e.id; desenhar(); }, e.lat, e.lon, 'Abrir estação'); }));
   });
   mapaR.fitBounds(L.featureGroup(g).getBounds(), { padding: [20, 20], animate: false });
   fetch('dados/rodovias.json').then(r => r.json()).then(rs => { if (mapa === mapaR) rs.forEach(t => L.polyline(t.g, { color: '#3C3C3C', weight: 2, opacity: .6 }).addTo(mapaR)); }).catch(() => {});

@@ -154,3 +154,14 @@ main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
 .visor .vb{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
 .visor img{max-width:100%;max-height:100%;object-fit:contain;touch-action:pinch-zoom}
 .visor p{position:absolute;color:#fff;margin:0}
+
+.cartao{position:absolute;left:10px;right:10px;bottom:10px;z-index:900;background:#fff;border-radius:12px;padding:12px;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+.cartao[hidden]{display:none}
+.cartao .cx{position:absolute;top:4px;right:6px;border:0;background:none;font-size:24px;width:40px;height:40px;color:#666}
+.cartao .ct{display:flex;gap:10px;align-items:center;padding-right:36px}
+.cartao .ct b{display:block;font-size:15px}.cartao .ct span{font-size:13px;color:var(--mute)}
+.cartao .cb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.bt.rota{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.bt.rota svg{width:18px;height:18px;fill:currentColor}
+.bt.rota.larga{width:100%;min-height:48px}
+.mw.cc .bnovo,.mw.cc .leg{display:none}
