@@ -131,22 +131,26 @@ function pedirSync() { if (!CFG.API_URL || !('serviceWorker' in navigator)) retu
 function guardarCfgEnvio() { if (db && USU && CFG.API_URL) salvar('cfg', { k: 'envio', api: CFG.API_URL, token: USU.token || '', nome: USU.nome }).catch(() => {}); }
 let ultimaAtualizacao = 0;
 async function atualizarPontos() { // OS novas (lista completa) no máximo a cada 5 min; fotos e pontos da equipe a cada 30 s
-  if (!USU || !CFG.API_URL || !navigator.onLine || !tem('campo') || !DADOS) return;
-  if (Date.now() - ultimaAtualizacao > 300000) { ultimaAtualizacao = Date.now(); if (await carregarPontos()) redesenharEquipe(); return; }
+  if (!USU || !CFG.API_URL || !navigator.onLine || !(tem('campo') || tem('retro'))) return;
+  if (Date.now() - ultimaAtualizacao > 300000) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); return; }
   try {
     const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token }) });
     const j = await r.json();
     if (j.erro === 'sessao') return sessaoVencida();
     if (!j.ok) return;
-    const antes = JSON.stringify([DADOS.feitos, DADOS.extras]);
-    DADOS.feitos = j.feitos || {}; DADOS.extras = j.extras || [];
-    if (JSON.stringify([DADOS.feitos, DADOS.extras]) === antes) return;
-    try { localStorage.setItem('pontos', JSON.stringify(DADOS)); } catch (e) {}
-    redesenharEquipe();
+    let mudou = false;
+    if (DADOS && j.feitos) {
+      const antes = JSON.stringify([DADOS.feitos, DADOS.extras]);
+      DADOS.feitos = j.feitos; DADOS.extras = j.extras || [];
+      if (JSON.stringify([DADOS.feitos, DADOS.extras]) !== antes) { mudou = true; try { localStorage.setItem('pontos', JSON.stringify(DADOS)); } catch (e) {} }
+    }
+    if (RETRO && j.retro && JSON.stringify(j.retro) !== JSON.stringify(RETRO.feitos || {})) { RETRO.feitos = j.retro; mudou = true; try { localStorage.setItem('retro', JSON.stringify(RETRO)); } catch (e) {} }
+    if (mudou) redesenharEquipe();
   } catch (e) { /* sem sinal: tenta de novo na próxima */ }
 }
 function redesenharEquipe() { // não redesenha a tela de quem está tirando foto ou digitando
   if (novoPonto) return;
+  if (aba === 'retro') { if (!estAberta) desenhar(); return; } // na estação aberta não redesenha: pode ter leitura sendo digitada
   if (aba === 'pontos' && !pontoAberto) return desenhar();
   if (aba === 'pontos' && pontoAberto && !tela.querySelector('input:focus,textarea:focus')) return desenhar();
 }
@@ -519,7 +523,13 @@ const num1 = v => v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString('
 function cfgRetro() { try { return JSON.parse(localStorage.getItem('retro_cfg') || '{}'); } catch (e) { return {}; } }
 function salvarCfgRetro(c) { try { localStorage.setItem('retro_cfg', JSON.stringify(c)); } catch (e) {} }
 const estacoes = () => (RETRO ? RETRO.trechos : []).flatMap(t => t.est.map(e => ({ ...e, t })));
-const medDe = (eid, k, aval) => MED.filter(m => m.estacao === eid && m.mk === k && m.aval === aval).sort((a, b) => b.data.localeCompare(a.data))[0];
+function medEquipe(eid, k, aval) { // medição que outro técnico já mandou para o servidor
+  const fe = RETRO && RETRO.feitos; if (!fe) return null;
+  const e = estacoes().find(x => x.id === eid), m = e && e.t.marcas.find(x => x.k === k); if (!m) return null;
+  const v = fe[`${eid}|${m.t} (${m.sentido.toLowerCase()})|${aval}`]; if (!v) return null;
+  return { estacao: eid, mk: k, aval, cor: m.cor, media: Number(v[2]), data: v[1], leituras: String(v[4] || '').split(/\s+/).filter(Boolean).map(Number), enviado: 'servidor', por: v[0] };
+}
+const medDe = (eid, k, aval) => [...MED.filter(m => m.estacao === eid && m.mk === k && m.aval === aval), medEquipe(eid, k, aval)].filter(Boolean).sort((a, b) => String(b.data).localeCompare(String(a.data)))[0];
 function sitEst(e, aval) {
   const ms = e.t.marcas.map(m => medDe(e.id, m.k, aval)).filter(Boolean);
   if (!ms.length) return 'sem';
@@ -591,7 +601,7 @@ function telaEstacao() {
       <div class="fmed"><div class="fmh"><b>Anexar Fotos das Medições</b><button class="bt fadd" type="button" aria-label="Adicionar foto da medição" aria-expanded="false">+</button></div>
         <div class="fop" hidden><button class="bt" type="button" data-o="Câmera">${ICO.cam}Câmera</button><button class="bt" type="button" data-o="Galeria">${ICO.gal}Galeria</button></div>
         <div class="fth"></div></div>
-      <div class="mres"><button class="bt pri salvar" type="button">Salvar ${esc(m.t.toLowerCase())}</button>${ult ? `<small class="mut">Salvo ${fmtData(ult.data)} · ${ult.enviado ? 'enviado' : 'no celular'}</small>` : ''}</div></div>`;
+      <div class="mres"><button class="bt pri salvar" type="button">Salvar ${esc(m.t.toLowerCase())}</button>${ult ? (ult.por ? `<small class="okeq">Medida por ${esc(ult.por)} · ${fmtData(ult.data)} · média ${num1(ult.media)}</small>` : `<small class="mut">Salvo ${fmtData(ult.data)} · ${ult.enviado ? 'enviado' : 'no celular'}</small>`) : ''}</div></div>`;
   };
   const falta = !c.equip || !c.cert || !c.validade;
   tela.innerHTML = `<div class="vol"><button id="volta" aria-label="Voltar">‹</button><div><b>${esc(e.t.rod)} km ${esc(e.km)}</b><span>Estação ${esc(e.id.split('-').pop())} · segmento ${e.seg} · ${aval === 'INICIAL' ? 'inicial' : 'residual'}</span></div></div>
