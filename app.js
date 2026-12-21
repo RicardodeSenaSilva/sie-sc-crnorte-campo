@@ -71,9 +71,10 @@ function todosExtras() {
   return [...m.values()].sort((a, b) => String(a.criado).localeCompare(String(b.criado)));
 }
 const pontos = () => DADOS.os.flatMap(o => o.itens.flatMap(it => it.pts.map(p => ({ ...p, it, os: o })))).concat(todosExtras().map(pontoExtra));
+const equipe = pid => ((DADOS && DADOS.feitos) || {})[pid] || {}; // fotos que a equipe já mandou para o servidor
 function situacao(pid, layout) {
-  const fs = FOTOS.filter(f => f.ponto === pid);
-  const temA = fs.some(f => f.slot[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D');
+  const fs = FOTOS.filter(f => f.ponto === pid), eq = Object.keys(equipe(pid));
+  const temA = fs.some(f => f.slot[0] === 'A') || eq.some(k => k[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D') || eq.some(k => k[0] === 'D');
   return temA && temD ? 'ok' : temA ? 'antes' : 'sem';
 }
 async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); contarFila(); }
@@ -125,6 +126,7 @@ async function atualizarPontos() { // pontos novos da equipe (OS e adicionais) a
   if (tem('campo') && await carregarPontos()) { if (aba === 'pontos' && !pontoAberto && !novoPonto) desenhar(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { enviar(); atualizarPontos(); } });
+setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 120000); // com o app aberto, busca as fotos da equipe a cada 2 min
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'enviar') enviar(); });
 let enviando = false;
 async function enviar() {
@@ -302,8 +304,9 @@ function telaPonto() {
   const slot = ([k, rot]) => {
     const f = FOTOS.find(x => x.ponto === p.id && x.slot === k);
     let bg = ''; if (f) { const u = URL.createObjectURL(f.blob); urls.push(u); bg = `style="background-image:url(${u})"`; }
-    const bloq = k[0] === 'D' && !FOTOS.some(x => x.ponto === p.id && x.slot === 'A' + k[1]);
-    return `<div class="slot"><div class="ft" ${bg}><em>${esc(rot)}</em>${f ? `<small>${esc(f.origem)} · ${fmtData(f.data)}${f.enviado ? ' · enviada' : ' · no celular'}</small>` : ''}${f && f.alertas.length ? '<span class="al">alerta</span>' : ''}</div>
+    const eq = equipe(p.id), e = !f && eq[k];
+    const bloq = k[0] === 'D' && !FOTOS.some(x => x.ponto === p.id && x.slot === 'A' + k[1]) && !eq['A' + k[1]];
+    return `<div class="slot"><div class="ft${e ? ' eq' : ''}" ${bg}><em>${esc(rot)}</em>${f ? `<small>${esc(f.origem)} · ${fmtData(f.data)}${f.enviado ? ' · enviada' : ' · no celular'}</small>` : ''}${e ? `<small>Já enviada por ${esc(e[0])} · ${fmtData(e[1])}</small>` : ''}${f && f.alertas.length ? '<span class="al">alerta</span>' : ''}</div>
       <div class="bts"><button data-s="${k}" data-o="Câmera" ${bloq ? 'disabled' : ''}>${ICO.cam}Câmera</button><button data-s="${k}" data-o="Galeria" ${bloq ? 'disabled' : ''}>${ICO.gal}Galeria</button></div></div>`;
   };
   const reg = REG[p.id] || {};
