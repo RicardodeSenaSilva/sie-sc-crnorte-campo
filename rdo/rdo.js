@@ -33,14 +33,14 @@ const CHUVA = { M: 'Choveu de manhã', T: 'Choveu à tarde', D: 'Choveu o dia to
 
 /* ---- estado ---- */
 // S.R = registro aberto: { id, st: 'rasc' | 'rascf' | 'retif', d, dados, ... }; S.LOC/EV/FT = o que está no celular; S.SRV = o que o servidor devolveu
-let S = { t: 'home', ed: null, k: '', ix: -1, m: '', z: 100, od: '', pc: 'R' }, LOC = [], EV = [], FT = [], SRV = { lista: [], cont: {} }, FAB = [], MAN = null, RODL = [];
+let S = { t: 'home', ed: null, k: '', ix: -1, m: '', z: 100, od: '', pc: 'R' }, LOC = [], EV = [], FT = [], SRV = { lista: [], cont: {} }, FAB = [], FUNC = [], FUNC_H = '', MAN = null, RODL = [];
 const eu = () => (C.usu() || {}).nome || '', meu = x => x.por === eu();
 const T = () => S.R.dados;
 const vazio = () => ({ pint: [], disp: [], plac: [], mat: {}, ch: '', mot: '', obs: '', carro: '', maq: '', eq: [], h: ['', '', '', ''], fol: [] });
 async function ler() {
   LOC = await C.todos('rdo'); EV = (await C.todos('rdoev')).sort((a, b) => a.criado.localeCompare(b.criado)); FT = await C.todos('rdofoto');
   const s = await C.pegar('cfg', 'rdo_srv'); SRV = s && s.por === eu() ? s : { lista: [], cont: {} };
-  const o = await C.pegar('cfg', 'rdo_os'); FAB = (o && o.itens) || []; MAN = (await C.pegar('cfg', 'rdo_man')) || null;
+  const o = await C.pegar('cfg', 'rdo_os'); FAB = (o && o.itens) || []; const fu = await C.pegar('cfg', 'rdo_func'); FUNC = (fu && fu.itens) || []; FUNC_H = (fu && fu.h) || ''; MAN = (await C.pegar('cfg', 'rdo_man')) || null;
 }
 // O que o encarregado vê: o servidor manda, menos quando há algo deste celular ainda por enviar
 function meus() {
@@ -233,10 +233,10 @@ top() {
     + `<div class="pe" style="padding-top:14px"><button type="button" class="bt pri" data-ir="rev">${rt ? 'Conferir e salvar a retificação' : 'Revisar e enviar'}</button>${rt || !nLin(r) ? '' : '<button type="button" class="bt exc" data-act="limpa">' + (S.lp ? 'Toque de novo para apagar este rascunho' : 'Apagar este rascunho') + '</button>'}</div>`;
 },
 dia() {
-  const nm = [...new Set([...T().eq, ...meus().flatMap(x => (x.dados || {}).eq || [])])].slice(0, 40);
+  const fn = new Map(FUNC), eq = T().eq, nm = [...new Set([...eq, ...(FUNC.length ? fn.keys() : meus().flatMap(x => (x.dados || {}).eq || []))])]; // relação do escritório; sem ela, os nomes dos seus últimos RDOs
   return volta('Dia e equipe', 'Vem igual ao último RDO', 'top') + `<div class="card f"><dl class="auto"><dt>Execução</dt><dd>${dma(S.R.d) || 'a escolher'}</dd><dt>Preenchido em</dt><dd>${dma(hoje())}</dd><dt>Encarregado</dt><dd>${esc(eu())}</dd></dl>
 <div class="d2">${inp('carro', 'Carro apoio', 'Placa', 'text', 'R')}${inp('maq', 'Máquina', 'Placa', 'text', 'R')}</div>
-${lb('Equipe do dia', `<div class="ch">${nm.map(x => `<button type="button" data-eq="${esc(x)}" class="${T().eq.includes(x) ? 's' : ''}" aria-pressed="${T().eq.includes(x)}">${esc(x)}</button>`).join('')}</div><div class="addn"><input id="i-nome" maxlength="60" autocomplete="off" placeholder="Nome de quem não está na lista" aria-label="Nome de quem não está na lista"><button type="button" class="bt" data-act="maisnome">Incluir</button></div>`, nm.length ? 'toque em quem veio' : 'na primeira vez, escreva os nomes')}
+${lb('Equipe do dia', `${nm.length > 12 ? `<input id="i-busca" type="search" autocomplete="off" placeholder="Buscar pelo nome" aria-label="Buscar pelo nome" value="${esc(S.bn || '')}">` : ''}<div class="ch eqp" id="eqp">${nm.map(x => `<button type="button" data-eq="${esc(x)}" class="${eq.includes(x) ? 's' : ''}" aria-pressed="${eq.includes(x)}" ${achaN(x) ? '' : 'hidden'}>${esc(x)}${fn.get(x) ? `<small>${esc(fn.get(x))}</small>` : ''}</button>`).join('')}</div><div class="addn"><input id="i-nome" maxlength="60" autocomplete="off" placeholder="Nome de quem não está na lista" aria-label="Nome de quem não está na lista"><button type="button" class="bt" data-act="maisnome">Incluir</button></div>`, nm.length ? 'toque em quem veio' : 'na primeira vez, escreva os nomes')}
 ${lb('Horário', `<div class="d2">${['Manhã, das', 'às', 'Tarde, das', 'às'].map((t, i) => `<label><span class="aj">${t}</span><input type="time" aria-label="${t}" data-h="${i}" value="${esc(T().h[i] || '')}"></label>`).join('')}</div>`)}</div><div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`;
 },
 lista(k) {
@@ -295,6 +295,7 @@ man() {
 } };
 const saldo = m => { const v = n(m[2]) + n(m[0]) - n(m[1]); return String(Math.round(v * 100) / 100).replace('.', ','); };
 
+const lisa = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), achaN = x => !S.bn || lisa(x).includes(lisa(S.bn)) || T().eq.includes(x);
 /* ---- desenhar ---- */
 function calc() {
   const e = S.ed; if (!e || !S.t.startsWith('ed:')) return; const k = S.k, a = alerta(k, e), f = falta(k, e);
@@ -314,7 +315,7 @@ function novoRasc(st) { // carro, máquina, equipe, horário e saldo de material
   return { id: C.uuid(), por: eu(), st, d: '', dados: D, criado: new Date().toISOString() };
 }
 async function ir(t) {
-  C.fechaAviso(); S.od = ''; S.zr = 0; S.lp = 0;
+  C.fechaAviso(); S.bn = ''; S.od = ''; S.zr = 0; S.lp = 0;
   if (t === 'sairt') { S.R = null; S.ed = null; t = S.m ? 'meu' : 'home'; }
   if (t === 'home') { if (S.R) await guardar(1); S.R = null; S.ed = null; LOC = await C.todos('rdo'); }
   if (t === 'top' && !S.R || t === 'foto') { const st = t === 'foto' ? 'rascf' : 'rasc'; S.R = rascunho(st) || novoRasc(st); if (t === 'top' && S.R.ed && S.R.ed.e) S.ed = null; }
@@ -448,6 +449,7 @@ async function clique(ev) {
 }
 function digitou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
+  if (t.id === 'i-busca') { S.bn = t.value; document.querySelectorAll('[data-eq]').forEach(b => { b.hidden = !achaN(b.dataset.eq); }); return; }
   if (d.in) {
     const [o, c] = d.in.split('.'); if (o === 'ed' && /^(ki|kf|km)$/.test(c)) t.value = mask(t.value); (o === 'ed' ? S.ed : T())[c] = t.value;
     if (S.t === 'ed:plac' && c === 'os') { if (S.ed.it) { S.ed.it = ''; des(); const i = $('#i-os'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } document.querySelectorAll('[data-ch="ed.os"]').forEach(b => { const v = b.dataset.v === S.ed.os; b.classList.toggle('s', v); b.setAttribute('aria-pressed', v); }); }
@@ -472,16 +474,17 @@ window.RDO = {
   desenhar() { if (!C.tem()) return; des(); },
   naHome: () => S.t === 'home' || S.t === 'meu' && !S.zr,
   paraHome() { if (S.t !== 'home') return ir('home'); des(1); },
-  sair() { if (S.R) guardar(1); Object.values(S.pgs || {}).forEach(u => URL.revokeObjectURL(u)); S = { ...S, t: 'home', R: null, ed: null, pgs: null }; SRV = { lista: [], cont: {} }; },
+  sair() { if (S.R) guardar(1); Object.values(S.pgs || {}).forEach(u => URL.revokeObjectURL(u)); S = { ...S, t: 'home', R: null, ed: null, pgs: null }; SRV = { lista: [], cont: {} }; FUNC = []; FUNC_H = ''; },
   // o que falta enviar DESTA pessoa; o que é de outro usuário deste celular espera ele entrar de novo
   fila: () => ({ ev: EV.filter(e => !e.enviado && meu(e)), ft: FT.filter(f => f.pronto && !f.enviado && meu(f)), alheios: EV.filter(e => !e.enviado && !meu(e)).length + FT.filter(f => f.pronto && !f.enviado && !meu(f)).length }),
-  hash: () => SRV.h || '',
+  hash: () => SRV.h || '', hashFunc: () => FUNC_H,
   async chegou(j) { // resposta do servidor na consulta leve
     if (!j || !C.usu()) return false; let mudou = false;
     if (j.lista) { SRV = { k: 'rdo_srv', por: eu(), h: j.h, lista: j.lista }; mudou = true; }
     if (JSON.stringify([SRV.cont, SRV.fechada, SRV.leitura]) !== JSON.stringify([j.cont, j.fechada, j.leitura])) mudou = true;
     Object.assign(SRV, { k: 'rdo_srv', por: eu(), cont: j.cont || {}, fechada: j.fechada || '', leitura: j.leitura || '' }); if (mudou) await C.salvar('cfg', SRV);
     const o = await C.pegar('cfg', 'rdo_os'); if (((o && o.v) || '') !== (j.os_v || '')) { const r = j.os_v ? await C.post({ acao: 'rdo_os' }) : { ok: true, v: '', itens: [] }; if (r.ok) { FAB = r.itens || []; await C.salvar('cfg', { k: 'rdo_os', v: r.v, itens: FAB }); mudou = true; } }
+    if (Array.isArray(j.func)) { await C.salvar('cfg', { k: 'rdo_func', h: j.func_h, itens: j.func }); FUNC = j.func; FUNC_H = j.func_h; }
     return mudou;
   },
   async enviar(forca) { // na ordem em que foram feitos; se um RDO falha, os pedidos seguintes DELE esperam

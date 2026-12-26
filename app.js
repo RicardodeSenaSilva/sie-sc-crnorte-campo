@@ -161,13 +161,13 @@ async function atualizarPontos() { // OS novas (lista completa) no máximo a cad
   if (!USU || !CFG.API_URL || !navigator.onLine) return;
   if (Date.now() - ultimaAtualizacao > 300000 && (tem('campo') || tem('retro'))) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); if (!(tem('pluv') || tem('esp') || tem('rdo'))) return; }
   try {
-    const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token, rdo_h: RDO.hash() }) });
+    const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token, rdo_h: RDO.hash(), rdo_f: RDO.hashFunc() }) });
     const j = await r.json();
     if (j.erro === 'sessao') return sessaoVencida();
     if (!j.ok) return;
     let mudou = false;
     if (Array.isArray(j.perfis) && j.perfis.length && JSON.stringify(j.perfis) !== JSON.stringify(USU.perfis)) { // seção liberada/retirada na planilha de Permissões
-      USU.perfis = j.perfis; try { localStorage.setItem('usu', JSON.stringify(USU)); } catch (e) {} if (ajustarAbas()) return desenhar();
+      USU.perfis = j.perfis; try { localStorage.setItem('usu', JSON.stringify(USU)); } catch (e) {} if (ajustarAbas()) { if (j.rdo) await RDO.chegou(j.rdo); return desenhar(); }
     }
     if (j.rdo && await RDO.chegou(j.rdo) && aba === 'rdo') mudou = true; // só os RDOs desta pessoa (o servidor separa)
     if (guardarEQ(j) && (aba === 'pluv' || aba === 'esp')) mudou = true;
@@ -1087,7 +1087,7 @@ async function carregarRetro() {
   try { RETRO = JSON.parse(localStorage.getItem('retro') || 'null'); } catch (e) { RETRO = null; }
   return true;
 }
-function limparLocal() { RDO.sair(); abriu = false; aba = 'pontos'; pontoAberto = null; novoPonto = null; if (db) tx('cfg', 'readwrite', s => { s.delete('rdo_srv'); s.delete('rdo_os'); }).catch(() => {}); try { ['usu', 'pontos', 'retro', 'eq_pe'].forEach(k => localStorage.removeItem(k)); EQ = { pluv: [], esp: [], blocos: [] }; } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
+function limparLocal() { RDO.sair(); abriu = false; aba = 'pontos'; pontoAberto = null; novoPonto = null; if (db) tx('cfg', 'readwrite', s => { s.delete('rdo_srv'); s.delete('rdo_os'); s.delete('rdo_func'); }).catch(() => {}); try { ['usu', 'pontos', 'retro', 'eq_pe'].forEach(k => localStorage.removeItem(k)); EQ = { pluv: [], esp: [], blocos: [] }; } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
 // Abas conforme o perfil do cadastro (o servidor também confere cada pedido). Devolve true se a aba atual mudou.
 function ajustarAbas() {
   const ve = a => a === 'envios' || (a === 'retro' ? tem('retro') : a === 'pluv' ? tem('pluv') : a === 'esp' ? tem('esp') : a === 'rdo' ? tem('rdo') : tem('campo'));

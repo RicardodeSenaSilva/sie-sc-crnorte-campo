@@ -40,3 +40,4 @@ main{position:relative}
 .ftm,.ftv{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:4/3;background:#2A2A2A}.ftm img,.ftv img{width:100%;height:100%;object-fit:contain;display:block}.ft3 .ftm button{position:absolute;left:0;right:0;bottom:0;aspect-ratio:auto;min-height:32px;border:0;border-radius:0;background:rgba(30,30,30,.82);color:#fff}.ft3 .ftv{padding:0;border:1px solid var(--line)}
 .ln .tag{white-space:normal;text-align:center;max-width:120px}
 .pe .card.f{margin:0}
+.eqp{max-height:46vh;overflow:auto}#i-busca{margin-bottom:8px}
