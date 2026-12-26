@@ -17,3 +17,5 @@
 @media print{@page rdop{size:A4 landscape;margin:8mm}.rfd{page:rdop;-webkit-print-color-adjust:exact;print-color-adjust:exact}.rfd table{font-size:8px}.rfd th,.rfd td{padding:1mm}.rfd .rolo{overflow:visible}}
 @media(max-width:600px){.rdow .stack tr{padding-inline:12px}}
 @media(max-width:900px){.wrap.rdow.ab{grid-template-columns:minmax(0,1fr)}.rdow .ficha{position:fixed;inset:0;z-index:1000;max-height:none;border-radius:0}.rdow .kpis .k{padding:8px 12px}}
+.rdow .bts{display:flex;gap:8px;flex-wrap:wrap}.rdow .mods{display:flex;gap:8px;flex-wrap:wrap;flex-basis:100%}
+.rdow a.bt{color:inherit;text-decoration:none}

@@ -69,7 +69,7 @@ function falta(k, e) {
     : k === 'disp' ? ['rod', 'ki', 'kf', 'sg', 'lado', 'q']
     : ['rod', 'km', 'lado', 'serv', 'cod', 'tam', ...(e.tam === OUT && !n(e.dm) ? (n(e.la) || n(e.al) ? ['la', 'al'] : ['mdt']) : []), ...(['I', 'S'].includes(e.serv) ? ['poste'] : []), ...(['P8', 'P10', 'PC'].includes(e.poste) ? ['np', 'cp'] : []),
       ...(e.serv === 'S' ? ['tr', ...(e.tr === OUT && !n(e.rd) ? (n(e.rl) || n(e.rh) ? ['rl', 'rh'] : ['mdr']) : [])] : []), ...(temPrf(e) ? ['pr'] : []), ...(impAuto(e) ? ['im'] : []), ...(e.poste === 'BD' ? ['bra'] : []), ...(['R', 'RC'].includes(e.serv) ? ['por'] : [])];
-  r = r.filter(c => !e[c]);
+  r = r.filter(c => !e[c] || (/^(ki|kf|km)$/.test(c) && !window.KM_LE(e[c]))); // km em dúvida conta como campo a completar
   if (k === 'pint' && e.tipo === 'c') { if (!areaP(e) && !r.includes('lg')) r.push('metros'); if ((n(e.be) || n(e.bd)) && !e.cb) r.push('cb'); if ((n(e.es) || n(e.ed)) && !e.ce) r.push('ce'); }
   return r.map(c => NOME[c] || c);
 }
@@ -105,11 +105,11 @@ const resumo = (k, e) => k === 'pint' ? [trT(e), `${e.tipo === 'c' ? 'Contínua'
   : [`${e.cod || '?'} · ${C.nomeRod(e.rod || '?')} km ${e.km || '?'}`, [(SER.find(s => s[0] === e.serv) || [0, '?'])[1], e.poste === '"' ? 'mesma estrutura da linha de cima' : (POS.find(p => p[0] === e.poste) || [0, ''])[1], nomeT(e, 'tam') || '?'].filter(Boolean).join(' · ')];
 const resRdo = D => { const s = KS.filter(k => (D[k] || []).length).map(k => TIT[k]), r = [...new Set(KS.flatMap(k => (D[k] || []).map(e => C.nomeRod(e.rod || ''))))].filter(Boolean); return (s.join(' e ') || 'Sem serviço lançado') + (r.length ? ' · ' + r.slice(0, 3).join(', ') : ''); };
 /* serviço repetido: mesmo dia, rodovia, serviço e km que se cruza */
-const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 'plac') return a.cod === b.cod && a.km === b.km && a.lado === b.lado && !!a.km && a.serv === b.serv;
+const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 'plac') return a.cod === b.cod && (window.KM_LE(a.km) || a.km) === (window.KM_LE(b.km) || b.km) && a.lado === b.lado && !!a.km && a.serv === b.serv;
   const i = Math.max(Math.min(n(a.ki), n(a.kf)), Math.min(n(b.ki), n(b.kf))), f = Math.min(Math.max(n(a.ki), n(a.kf)), Math.max(n(b.ki), n(b.kf))); if (f <= i) return 0;
   return k === 'disp' ? a.sg === b.sg && a.lado === b.lado : a.tipo === b.tipo && (a.tipo === 't' ? a.tl === b.tl && a.cor === b.cor : a.tipo === 'a' ? a.dsc === b.dsc && (a.tx || '') === (b.tx || '') : ['be', 'bd', 'es', 'ed'].some(c => n(a[c]) && n(b[c]))); };
 const repet = () => KS.flatMap(k => T()[k].flatMap((e, i) => { if (e.dok || (S.R.orig && S.R.orig.dados[k].some(o => o.u === e.u))) return [];
-  const x = outros().find(x => x.d === S.R.d && ((x.dados || {})[k] || []).some(b => mesma(k, e, b))); return x ? [[k, i, `em outro RDO seu desse dia, ${x.via === 'FOTO' ? 'por foto' : 'pelo app'}`]] : T()[k].slice(0, i).some(b => mesma(k, e, b)) ? [[k, i, 'neste mesmo RDO']] : []; }));
+  const x = outros().find(x => x.d === S.R.d && (((x.via === 'FOTO' ? x.lido : x.dados) || {})[k] || []).some(b => !b.fora && mesma(k, e, b))); return x ? [[k, i, `em outro RDO seu desse dia, ${x.via === 'FOTO' ? 'por foto' : 'pelo app'}`]] : e.poste !== '"' && T()[k].slice(0, i).some(b => mesma(k, e, b)) ? [[k, i, 'neste mesmo RDO']] : []; }));
 /* saldo da OS da fábrica: servidor + o que está neste celular e ainda não subiu */
 const restam = f => { const k = f.os + '|' + f.it, na = new Set(SRV.lista.flatMap(x => x.zer ? [] : ((x.dados || {}).plac || []).map(p => p.u)));
   const aqui = [...LOC.filter(x => meu(x) && x.st === 'env' && !x.zer && !SRV.lista.some(s => s.id === x.id)).flatMap(x => x.dados.plac || []), ...(S.R ? S.R.dados.plac.filter((p, j) => !(S.k === 'plac' && j === S.ix)) : [])].filter(p => p.os === f.os && String(p.it) === String(f.it) && ['I', 'S'].includes(p.serv) && !na.has(p.u)).length;
@@ -135,7 +135,7 @@ const lb = (t, h, a) => `<div class="lb"><span>${t}${a ? ` <span class="aj">${a}
 const inp = (c, t, ph = '', md = 'decimal', o = 'ed') => `<label><span>${t}</span><input id="i-${c}" data-in="${o}.${c}" inputmode="${md}" maxlength="${c === 'obs' ? 200 : 60}" autocomplete="off" placeholder="${esc(ph)}" value="${esc((o === 'ed' ? S.ed : T())[c] ?? '')}"></label>`;
 const volta = (t, s, p) => `<div class="vol"><button type="button" data-ir="${p}" aria-label="Voltar">‹</button><div><b>${t}</b><span>${s}</span></div></div>`;
 const campoRod = () => lb('Rodovia', `<select id="i-rod" data-in="ed.rod" aria-label="Rodovia"><option value="">Escolha</option>${RODL.map(r => `<option value="${esc(r)}" ${S.ed.rod === r ? 'selected' : ''}>${esc(C.nomeRod(r))}</option>`).join('')}</select>`);
-const trecho = () => campoRod() + `<div class="d2">${inp('ki', 'Km inicial', '10+000', 'numeric')}${inp('kf', 'Km final', '11+000', 'numeric')}</div><div class="d2"><button type="button" class="gpsb" data-gps="ki">Estou no início</button><button type="button" class="gpsb" data-gps="kf">Estou no fim</button></div>`;
+const trecho = () => campoRod() + `<div class="d2">${inp('ki', 'Km inicial', '10+000', 'decimal')}${inp('kf', 'Km final', '11+000', 'decimal')}</div><div class="d2"><button type="button" class="gpsb" data-gps="ki">Estou no início</button><button type="button" class="gpsb" data-gps="kf">Estou no fim</button></div>`;
 const campoOS = (t, l = []) => `<label><span>${t} <span class="aj">${S.ed.it ? 'preenchido pela placa' : 'se tiver'}</span></span><input id="i-os" data-in="ed.os" maxlength="30" autocomplete="off" placeholder="Deixe em branco se não souber" value="${esc(S.ed.os || '')}"></label>` + (l.length ? chips('os', l) : '') + '<p class="sub">Pedido direto da fiscalização não tem OS. Pode deixar em branco: o RDO segue e entra na medição.</p>';
 const G = { foto: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>', pre: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 9h6M9 13h6M9 17h3"/></svg>', man: '<svg viewBox="0 0 24 24"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/></svg>' };
 /* escolha da placa pela figura */
@@ -150,7 +150,7 @@ function fita() {
 const escolhida = () => { const e = S.ed, f = daFab(e); return f ? `OS ${esc(f.os)}, item ${esc(f.it)}` : esc(PLACAS[e.cod] || ''); };
 function daOs() {
   const e = S.ed, f = daFab(e); if (!f) { const i = e.cod ? FAB.findIndex(x => x.cod === e.cod && restam(x) > 0) : -1; return i < 0 ? '' : `<button type="button" class="bt" data-fab="${i}">Está na OS ${esc(FAB[i].os)}: usar medida e poste</button>`; }
-  return (f.img ? `<div class="gran"><img src="${esc(f.img)}" alt="${esc(f.cod)}"></div>` : '') + ((f.loc || []).length ? lb('Local previsto na OS', `<div class="ch">${f.loc.map((l, i) => `<button type="button" data-loc="${i}" class="${e.rod === l[0] && e.km === l[1] && e.lado === l[2] ? 's' : ''}">km ${esc(l[1])} ${esc(l[2])}<small>${esc(l[0])}</small></button>`).join('')}</div>`, 'toque se foi colocada ali') : '');
+  return (f.img ? `<div class="gran"><img src="${esc(f.img)}" alt="${esc(f.cod)}"></div>` : '') + ((f.loc || []).length ? lb('Local previsto na OS', `<div class="ch">${f.loc.map((l, i) => `<button type="button" data-loc="${i}" class="${e.rod === l[0] && e.km === (window.KM_LE(l[1]) || l[1]) && e.lado === l[2] ? 's' : ''}">km ${esc(l[1])} ${esc(l[2])}<small>${esc(l[0])}</small></button>`).join('')}</div>`, 'toque se foi colocada ali') : '');
 }
 const conta = c => { const e = S.ed, d = LIV[c][2], x = areaT(e, c), f = n(e[d]) ? 'placa redonda' : forma(e.cod)[1]; return (x ? `Área: <b>${dec(x, 4)} m²</b>, calculada` : 'A área sai sozinha.') + (f && x ? ` (${f})` : '') + (x && !n(e[d]) && redonda(e.cod) ? `<br><span class="fal">A ${esc(e.cod)} é redonda. Se não estiver em chapa retangular, use o diâmetro.</span>` : ''); };
 const medida = (c, t) => { const e = S.ed, [a, b, d] = LIV[c], x = areaT(e, c); return lb(t, chips(c, [...Object.keys(AR), [OUT, 'Outra Área']]), x && e[c] !== OUT ? dec(x, 4) + ' m²' : '') + (e[c] === OUT ? `<div class="lxa">${inp(a, 'L, largura (m)', '2,50')}<b>X</b>${inp(b, 'H, altura (m)', '1,20')}</div><div class="lxa dia"><span>ou, se for redonda</span><b>D =</b>${inp(d, 'D, diâmetro (m)', '0,80')}</div><p class="sub" id="ca-${c}">${conta(c)}</p>` : ''); };
@@ -169,18 +169,33 @@ function etiqueta(x) {
   const f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, av = avisosDe(x).length;
   if (x.erro) return ['Não aceito', 'erro', textoErro(x.erro)]; if (x.zer) return ['Zerado', '', x.mot ? 'Motivo: ' + x.mot : '']; if (x.pend) return ['No celular', 'fila', 'Sobe sozinho quando houver sinal'];
   if (x.fec) return ['Medição fechada', '', x.res]; if (av) return ['Corrigir', 'erro', av === 1 ? '1 aviso para você resolver' : av + ' avisos para você resolver']; if (f) return ['Falta completar', 'erro', f === 1 ? '1 campo em branco' : f + ' campos em branco'];
-  if (x.sit === 'med') return ['Na medição', 'ok', x.res]; return x.via === 'FOTO' ? ['Foto recebida', '', x.res] : ['Recebido', '', x.res];
+  if (x.sit === 'med') return ['Na medição', 'ok', x.res]; if (x.sit === 'fora') return ['Lançado pelo app', '', x.res]; return x.via === 'FOTO' ? ['Foto recebida', '', x.res] : ['Recebido', '', x.res];
 }
 const avisosDe = x => x.zer || x.fec ? [] : [...(x.avisos || []).filter(a => !(x.conf || []).includes(a.c)), ...(x.exc || []).map(u => { const p = ((x.dados || {}).plac || []).find(e => e.u === u) || {}; return { tx: `A placa ${p.cod || ''} da OS ${p.os || ''}, item ${p.it || ''}, já tinha sido implantada em outro RDO. Vale a primeira. Se foi outra placa, corrija.`, so: 1 }; })];
 const ERROS = { perfil: 'Seu acesso não tem a seção RDO liberada. Fale com o escritório.', data: 'O dia da execução não foi aceito. Confira a data e o relógio do celular.', zerado: 'Este RDO já tinha sido zerado.', fechada: 'A medição deste período já fechou. Avise o Ricardo.', linha_removida: 'Falta uma linha que já estava no RDO emitido.', grande: 'RDO grande demais. Divida em dois.', dados: 'O servidor não entendeu os dados deste RDO. Avise o escritório.', motivo: 'Faltou o motivo.', tamanho: 'A foto ficou grande demais. Tire outra.', formato: 'A foto não pôde ser lida. Tire outra.' };
 const textoErro = e => ERROS[e] || 'O servidor não aceitou: ' + e;
+
+/* ---- manual e modelos de RDO em PDF: salvar no celular ou imprimir, também sem sinal ---- */
+function botoesPdf() {
+  const l = MAN && MAN.pdfs || [], P = S.pdfs || {}, md = l.filter(p => p.k !== 'manual'), man = l.find(p => p.k === 'manual'), p = S.im === 'man' ? man : md.find(x => x.k === S.mod); if (!l.length) return '';
+  const ac = x => !P[x.k] ? `<p class="sub">${C.online() ? 'Baixando o arquivo. Os botões aparecem quando terminar.' : 'Este arquivo ainda não está no celular. Abra esta tela uma vez com internet.'}</p>`
+    : `<div class="d2"><a class="bt pri" href="${P[x.k]}" download="${esc(x.arq)}" data-salvo>Salvar no celular</a><button type="button" class="bt" data-imp="${esc(x.k)}">Imprimir ou enviar</button></div>${x.k === 'manual' ? '' : '<p class="sub">Imprima em A4, deitado (paisagem), uma folha por modelo.</p>'}`;
+  return `<div class="pe pdfs"><div class="d2">${man ? `<button type="button" class="bt ${S.im === 'man' ? 'esc' : ''}" data-im="man" aria-expanded="${S.im === 'man'}">Salvar/Imprimir (Manual)</button>` : ''}${md.length ? `<button type="button" class="bt ${S.im === 'mod' ? 'esc' : ''}" data-im="mod" aria-expanded="${S.im === 'mod'}">Salvar/Imprimir (Modelo RDO)</button>` : ''}</div>`
+    + (S.im ? `<div class="card f">${S.im === 'mod' ? lb('Qual modelo de RDO?', `<div class="ch">${md.map(x => `<button type="button" data-mod="${esc(x.k)}" class="${S.mod === x.k ? 's' : ''}" aria-pressed="${S.mod === x.k}">${esc(x.t)}</button>`).join('')}</div>`) : ''}${p ? ac(p) : S.im === 'mod' ? '<p class="sub">Toque no modelo que você quer.</p>' : ''}</div>` : '') + '</div>';
+}
+async function imprimir(k) { // celular: menu do Android (impressora, WhatsApp…); computador: abre o PDF em outra aba para imprimir
+  const p = MAN.pdfs.find(x => x.k === k), g = (await C.todos('manual')).find(x => x.k === 'pdf:' + k); if (!p || !g) return;
+  const f = new File([g.blob], p.arq, { type: 'application/pdf' });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (!window.open(S.pdfs[k], '_blank')) C.aviso('Não consegui abrir. Use Salvar no celular e imprima pelo arquivo.', 6000);
+}
 
 /* ---- telas ---- */
 const X = {
 home() {
   const L = meus(), r = rascunho('rasc'), rf = rascunho('rascf'), rt = LOC.filter(x => meu(x) && x.st === 'retif'), o = ontem(), dom = new Date(o + 'T12:00:00').getDay() === 0;
   return `${L.length && !dom && !L.some(x => x.d === o && !x.zer) ? `<div class="av" style="margin-top:14px"><b>Ainda não há RDO de ontem, ${dma(o).slice(0, 5)}.</b> Se teve serviço, mande a foto ou preencha pelo app.</div>` : ''}<div class="duplo">
-<button type="button" class="gb pri" data-ir="foto">${G.foto}<span><b>Foto do RDO preenchido</b><small>${rf ? 'Continuar a que você começou' : 'A foto é guardada e enviada'}</small></span><i>›</i></button>
+<button type="button" class="gb pri" data-ir="foto">${G.foto}<span><b>Foto do RDO preenchido</b><small>${rf ? 'Continuar a que você começou' : 'A folha é lida e entra na medição'}</small></span><i>›</i></button>
 <button type="button" class="gb pri" data-ir="top">${G.pre}<span><b>Preencher RDO</b><small>${r ? 'Continuar o que você começou' : 'Começar um novo'}</small></span><i>›</i></button>
 <button type="button" class="gb man" data-ir="man">${G.man}<span><b>Manual de instruções preenchimento RDO</b><small>${MAN && MAN.pronto ? 'Abre também sem sinal' : 'Baixa com internet e depois abre sem sinal'}</small></span><i>›</i></button></div>
 <div class="sec">Meus RDOs</div>
@@ -192,7 +207,7 @@ ${L.length || r ? '' : '<p class="vazio">Você ainda não tem RDO aqui.</p>'}
 },
 foto() {
   const R = S.R, sel = FOLHAS.filter(x => T().fol.includes(x)), fs = FT.filter(f => f.rdo === R.id), pr = sel.length && sel.every(x => fs.some(f => f.folha === x));
-  return volta('Foto do RDO preenchido', 'Folha de papel', 'home') + `<div class="av"><b>A leitura automática ainda está em teste.</b> Por enquanto a foto é guardada e enviada, e o serviço dela ainda não entra sozinho na medição.</div><div class="card f">
+  return volta('Foto do RDO preenchido', 'Folha de papel', 'home') + `<div class="av"><b>A folha é lida ${quando()}</b> e entra sozinha na medição. A linha que não der para ler com certeza volta para você como aviso. Vale o dia escrito na folha.</div><div class="card f">
 ${campoDia('Dia em que o serviço foi feito')}
 ${lb('Quais folhas você usou?', `<div class="ch">${FOLHAS.map(x => `<button type="button" data-ff="${x}" class="${sel.includes(x) ? 's' : ''}" aria-pressed="${sel.includes(x)}">${x}</button>`).join('')}</div>`)}
 ${sel.map(x => lb(x, `<div class="ft3">${fs.filter(f => f.folha === x).map(f => `<div class="ftm"><img src="${urlDe(f.blob)}" alt="Foto da folha ${x}"><button type="button" data-ftx="${f.id}">Tirar</button></div>`).join('')}<button type="button" data-fo="${x}" data-o="Câmera">+ Câmera</button><button type="button" data-fo="${x}" data-o="Galeria">+ Galeria</button></div>${fs.filter(f => f.folha === x && f.alertas.length).map(f => `<p class="sub fal">${esc(f.alertas.join('. '))}.</p>`).join('')}`, 'uma foto por folha')).join('')}
@@ -200,15 +215,15 @@ ${sel.map(x => lb(x, `<div class="ft3">${fs.filter(f => f.folha === x).map(f => 
 <div class="pe"><button type="button" class="bt pri" data-act="mandaf" ${pr && !erroDia() ? '' : 'disabled'}>Enviar RDO</button><p class="aj m0">${!R.d ? 'Escolha o dia para enviar.' : pr ? 'Sem sinal, a foto fica guardada e sobe quando a internet voltar.' : 'Falta a foto de cada folha marcada.'}</p></div>`;
 },
 meu() {
-  const x = achar(S.m); if (!x) return X.home(); const av = avisosDe(x), f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, D = x.dados || {}, vivo = !x.zer && !x.fec && !x.erro, h = (x.h || []).filter(y => y.op === 'retif' || y.op === 'confirma');
+  const x = achar(S.m); if (!x) return X.home(); const av = avisosDe(x), f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, D = (x.via === 'FOTO' ? x.lido : x.dados) || {}, vivo = !x.zer && !x.fec && !x.erro, h = (x.h || []).filter(y => y.op === 'retif' || y.op === 'confirma');
   const st = x.erro ? `<div class="av ver"><b>O servidor não aceitou.</b> ${esc(textoErro(x.erro))}</div>` : x.zer ? `<div class="av"><b>Zerado por você${x.zem ? ' em ' + dh(x.zem) : ''}.</b> Motivo: ${esc(x.mot)}. Não conta na medição, mas continua guardado, e o Ricardo vê.</div>`
     : x.fec ? '<div class="av"><b>A medição deste período já fechou.</b> Avise o Ricardo para o acerto entrar na próxima medição.</div>' : x.pend ? '<div class="av"><b>Guardado no celular.</b> Sobe sozinho quando houver sinal.</div>'
     : av.length ? `<div class="av ver"><b>${av.length === 1 ? 'Há 1 aviso' : `Há ${av.length} avisos`} para você resolver.</b></div>` : f ? `<div class="av ver"><b>Faltam campos.</b> As linhas incompletas ficam fora da medição até você completar. Toque em Retificar dados.</div>`
-    : x.sit === 'med' ? '<div class="av vd"><b>Este RDO está na planilha da medição.</b></div>' : x.via === 'FOTO' ? '<div class="av"><b>Foto recebida.</b> A leitura automática ainda está em teste, então este RDO ainda não entrou na medição.</div>' : `<div class="av vd"><b>RDO recebido pelo escritório.</b> Entra na planilha da medição ${quando()}.</div>`;
+    : x.sit === 'med' ? '<div class="av vd"><b>Este RDO está na planilha da medição.</b></div>' : x.via === 'FOTO' ? (x.sit === 'fora' ? '<div class="av"><b>Esta folha ficou fora da medição.</b> Você informou que já lançou pelo app.</div>' : `<div class="av"><b>Foto recebida.</b> A folha é lida ${quando()} e entra na medição.</div>`) : `<div class="av vd"><b>RDO recebido pelo escritório.</b> Entra na planilha da medição ${quando()}.</div>`;
   const fl = FT.filter(q => q.rdo === x.id);
   return volta('RDO de ' + dma(x.d), (x.via === 'FOTO' ? 'por foto' : 'pelo app') + (nDia(x) ? ' · ' + nDia(x) : ''), 'home') + `<p class="bn" style="margin:12px 14px 0">Serviço feito em ${dma(x.d)}. Enviado em ${dh(x.em)}.</p>` + st
-    + av.map(a => `<div class="card f"><p class="sub" style="color:var(--ink)">${esc(a.tx)}</p><div class="d2"><button type="button" class="bt" data-act="retif">Corrigir</button>${a.so ? '' : `<button type="button" class="bt" data-conf="${esc(a.c)}">Está certo assim</button>`}</div></div>`).join('')
-    + KS.filter(k => (D[k] || []).length).map(k => `<div class="card f"><b>${TIT[k]}</b>${D[k].map(e => { const r = resumo(k, e); return `<p class="sub" style="color:var(--ink)"><b>${esc(r[0])}</b><br>${esc(r[1])}</p>`; }).join('')}</div>`).join('')
+    + av.map(a => `<div class="card f"><p class="sub" style="color:var(--ink)">${esc(a.tx)}</p><div class="d2">${a.so && x.via === 'FOTO' ? `<button type="button" class="bt" data-ir="top">Lançar pelo app</button><button type="button" class="bt" data-conf="${esc(a.c)}">Já lancei</button>` : '<button type="button" class="bt" data-act="retif">Corrigir</button>'}${a.so ? '' : `<button type="button" class="bt" data-conf="${esc(a.c)}">Está certo assim</button>`}</div></div>`).join('')
+    + KS.filter(k => (D[k] || []).length).map(k => `<div class="card f"><b>${TIT[k]}${x.via === 'FOTO' ? ', lido da foto' : ''}</b>${D[k].map(e => { const r = resumo(k, e); return `<p class="sub" style="color:var(--ink)"><b>${esc(r[0])}</b><br>${esc(r[1])}${e.fora ? '<br><b class="fal">Fora da medição.</b>' : ''}</p>`; }).join('')}</div>`).join('')
     + (fl.length || (x.fotos || []).length ? `<div class="card f"><b>Fotos da folha</b><div class="ft3">${fl.length ? fl.map(q => `<button type="button" class="ftv" data-ver="${q.id}"><img src="${urlDe(q.blob)}" alt="Foto da folha ${esc(q.folha)}"></button>`).join('') : x.fotos.map(q => `<button type="button" data-arq="${esc(q.arq)}">Ver ${esc(q.fol)}</button>`).join('')}</div></div>` : '')
     + (h.length ? `<div class="card f"><b>Retificações</b>${h.map(y => `<p class="sub" style="color:var(--ink)">${dh(y.em)}<br>${esc(y.tx).replace(/&#10;|\n/g, '<br>')}</p>`).join('')}</div>` : '')
     + `<div class="pe" style="padding-top:14px">${x.via === 'APP' ? '<button type="button" class="bt" data-act="folha">Ver a folha</button>' : ''}${x.erro ? '<button type="button" class="bt pri" data-act="reabre">Corrigir e enviar de novo</button>' : ''}${vivo ? (S.zr ? `<b>Por que zerar este RDO?</b><p class="aj m0">Ele inteiro deixa de contar na medição e não volta. Você faz outro no lugar.</p><div class="ch">${['Dia errado', 'Rodovia errada', 'Mandei duas vezes'].map(m => `<button type="button" data-mo="${m}">${m}</button>`).join('')}</div><div class="card f"><label><span>Outro motivo</span><input id="i-mo" maxlength="150"></label></div><button type="button" class="bt exc" data-act="zeroutro">Zerar com este motivo</button><button type="button" class="bt" data-act="desist">Cancelar</button>`
@@ -246,7 +261,7 @@ ${campoOS('Nº da OS')}<div class="tot"><span>Total calculado</span><b id="c-tot
 eddisp() { const u = unD(S.ed); return `<div class="card f">${lb('Serviço', chips('sg', DIS.map(d => [d[0], d[0], d[1]])))}${trecho()}${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo'], ['EIXO', 'Eixo']]))}${/^(TB|TM|TC|LED)$/.test(S.ed.sg || '') ? lb('Cor do refletivo', chips('cor', ['Branca', 'Amarela', 'Branca/vermelha', 'Amarela/amarela'])) : ''}${inp('q', `Quantidade (${u === 'm' ? 'metros' : 'unidades'})`)}<div id="c-al"></div>${campoOS('Nº da OS')}${inp('obs', 'Observação', '', 'text')}</div>`; },
 edplac() {
   const e = S.ed; ajPlaca(e); const nova = ['I', 'S'].includes(e.serv), mes = e.poste === '"', oss = [...new Set(FAB.map(f => f.os))], f = daFab(e);
-  return `<div class="card f">${mes ? '<div class="av vd m0">Mais uma placa na <b>mesma estrutura</b> da linha de cima. Não conta outra estrutura.</div>' : ''}${campoRod()}<div class="d2">${inp('km', 'Km', '12+300', 'numeric')}<button type="button" class="gpsb" data-gps="km" style="align-self:end">Estou na placa</button></div>${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo']]))}
+  return `<div class="card f">${mes ? '<div class="av vd m0">Mais uma placa na <b>mesma estrutura</b> da linha de cima. Não conta outra estrutura.</div>' : ''}${campoRod()}<div class="d2">${inp('km', 'Km', '12+300', 'decimal')}<button type="button" class="gpsb" data-gps="km" style="align-self:end">Estou na placa</button></div>${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo']]))}
 ${lb('Serviço', chips('serv', SER))}
 ${lb('Placa', `<div class="ch seg3">${[['R', 'Regulamentação'], ['A', 'Advertência'], ['F', 'OS Fábrica']].map(x => `<button type="button" data-pc="${x[0]}" class="${S.pc === x[0] ? 's' : ''}" aria-pressed="${S.pc === x[0]}">${x[1]}</button>`).join('')}</div>${fita()}`, 'deslize para o lado e toque na figura')}
 <label><span>Placa escolhida <span class="aj" id="c-pl">${escolhida()}</span></span><input id="i-cod" data-in="ed.cod" maxlength="60" autocomplete="off" placeholder="Toque na figura ou digite: R-19, curva…" value="${esc(e.cod || '')}"></label>${daOs()}${/^R-1[4-9]$/.test(e.cod || '') ? inp('vl', 'Número escrito na placa', e.cod === 'R-19' ? '60' : '') : ''}
@@ -280,7 +295,7 @@ folha() {
 },
 man() {
   const pg = MAN && MAN.paginas || 0, ok = S.pgs || {}, tem = Object.keys(ok).length;
-  return volta('Manual do RDO', pg ? `${pg} páginas` : 'Instruções de preenchimento', S.mv || 'home') + (tem ? `<div class="barra manb"><div class="zm" role="group" aria-label="Tamanho da página"><button type="button" data-zm="-1" aria-label="Diminuir" ${S.z <= ZM[0] ? 'disabled' : ''}>−</button><output id="zmv" aria-live="polite">${S.z}%</output><button type="button" data-zm="1" aria-label="Aumentar" ${S.z >= ZM[ZM.length - 1] ? 'disabled' : ''}>+</button></div><select id="i-pg" data-pg aria-label="Ir para a página">${(MAN.indice || []).map(x => `<option value="${Number(x[0])}">${esc(x[1])}</option>`).join('')}</select></div>` : '')
+  return volta('Manual do RDO', pg ? `${pg} páginas` : 'Instruções de preenchimento', S.mv || 'home') + botoesPdf() + (tem ? `<div class="barra manb"><div class="zm" role="group" aria-label="Tamanho da página"><button type="button" data-zm="-1" aria-label="Diminuir" ${S.z <= ZM[0] ? 'disabled' : ''}>−</button><output id="zmv" aria-live="polite">${S.z}%</output><button type="button" data-zm="1" aria-label="Aumentar" ${S.z >= ZM[ZM.length - 1] ? 'disabled' : ''}>+</button></div><select id="i-pg" data-pg aria-label="Ir para a página">${(MAN.indice || []).map(x => `<option value="${Number(x[0])}">${esc(x[1])}</option>`).join('')}</select></div>` : '')
     + (tem < pg || !pg ? `<div class="av" id="man-st">${!C.online() ? 'Sem sinal agora. O manual baixa sozinho quando houver internet.' : pg ? `Baixando o manual: ${tem} de ${pg} páginas.` : S.semMan ? 'O manual ainda não foi colocado no sistema. Fale com o escritório.' : 'Buscando o manual…'}</div>` : '')
     + `<div class="man21" style="--z:${S.z}%">${Array.from({ length: pg }, (_, i) => ok[i + 1] ? `<img id="pg${i + 1}" src="${ok[i + 1]}" width="1111" height="785" style="height:auto" alt="Página ${i + 1} do manual">` : '').join('')}</div>`;
 } };
@@ -311,10 +326,15 @@ async function ir(t) {
   if (t === 'home') { if (S.R) await guardar(1); S.R = null; S.ed = null; LOC = await C.todos('rdo'); }
   if (t === 'top' && !S.R || t === 'foto') { const st = t === 'foto' ? 'rascf' : 'rasc'; S.R = rascunho(st) || novoRasc(st); if (t === 'top' && S.R.ed && S.R.ed.e) S.ed = null; }
   if (t.startsWith('ed:')) { S.k = t.slice(3); if (S.k === 'plac') { S.pc = S.ed.it ? 'F' : catP(S.ed.cod); S.fx = null; } } else if (t !== 'man' && t !== 'top') { S.ed = null; if (S.R) S.R.ed = null; }
-  if (t === 'man') { S.mv = S.t === 'man' ? S.mv : S.t; abrirManual(); }
+  if (t === 'man') { S.im = ''; S.mv = S.t === 'man' ? S.mv : S.t; abrirManual(); }
   if (t !== 'folha') S.fl = 0;
   S.t = t; des(1);
 }
+// Só algarismos: o app põe o + sozinho. Quem digita a vírgula, o ponto ou o + separa por conta própria.
+const maskKm = (t, tecla) => {
+  if (/^[+,.]$/.test(tecla || '') || /[,.]/.test(t.value)) t.dataset.sep = '1'; if (!/[+,.]/.test(t.value)) t.dataset.sep = '';
+  if (!t.dataset.sep) return mask(t.value); const [a, ...r] = t.value.replace(/[^\d+,.]/g, '').split(/[+,.]/), s = /[+,.]/.exec(t.value)[0]; return a.slice(0, 3) + s + r.join('').slice(0, 3);
+};
 const mask = v => { const d = v.replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, -3) + '+' + d.slice(-3) : d; };
 function guarda(outra) {
   const k = S.k, l = T()[k], e = { ...S.ed }; if (!e.u) e.u = cod();
@@ -377,18 +397,22 @@ async function recebeuFoto(arq, folha, origem) {
 
 /* ---- manual ---- */
 const ZM = [50, 75, 100, 125, 150, 200, 250, 300]; let baixando = false;
-async function abrirManual() { const p = {}; for (const x of await C.todos('manual')) if (MAN && x.v === MAN.v) p[x.k] = URL.createObjectURL(x.blob); Object.values(S.pgs || {}).forEach(u => URL.revokeObjectURL(u)); S.pgs = p; if (S.t === 'man' && C.aba() === 'rdo') des(); baixarManual(); }
+async function abrirManual() { const p = {}; const q = {}; for (const x of await C.todos('manual')) { const f = MAN && (MAN.pdfs || []).find(y => 'pdf:' + y.k === x.k); if (f ? f.v === x.v : MAN && x.v === MAN.v) (f ? q : p)[f ? f.k : x.k] = URL.createObjectURL(x.blob); } [S.pgs, S.pdfs].forEach(o => Object.values(o || {}).forEach(u => URL.revokeObjectURL(u))); S.pgs = p; S.pdfs = q; if (S.t === 'man' && C.aba() === 'rdo') des(); baixarManual(); }
 async function baixarManual() { // baixa uma vez, página por página; se o sinal cair, continua depois de onde parou
   if (baixando || !C.online() || !C.api() || !C.usu()) return; baixando = true;
   try {
     const j = await C.post({ acao: 'rdo_manual' }); if (!j.ok) { S.semMan = j.erro === 'sem_manual'; return; }
-    const m = j.manual, tem = new Set((await C.todos('manual')).filter(x => x.v === m.v).map(x => x.k)); if (!MAN || MAN.v !== m.v) { MAN = { k: 'rdo_man', ...m, pronto: 0 }; await C.salvar('cfg', MAN); S.pgs = {}; }
+    const m = j.manual, gu = await C.todos('manual'), tem = new Set(gu.filter(x => x.v === m.v).map(x => x.k)), pdfs = JSON.stringify(m.pdfs || []);
+    if (!MAN || MAN.v !== m.v) { MAN = { k: 'rdo_man', ...m, pronto: 0 }; await C.salvar('cfg', MAN); S.pgs = {}; } else if (JSON.stringify(MAN.pdfs || []) !== pdfs) { MAN.pdfs = m.pdfs || []; await C.salvar('cfg', MAN); if (S.t === 'man' && C.aba() === 'rdo') des(); }
+    const falt = (m.pdfs || []).filter(p => !gu.some(x => x.k === 'pdf:' + p.k && x.v === p.v)), baixaPdf = async p => { const q = await C.post({ acao: 'rdo_manual', pdf: p.k }); if (!q.ok) return; const blob = b64blob(q.b64, 'application/pdf'); await C.salvar('manual', { k: 'pdf:' + p.k, v: p.v, blob }); (S.pdfs = S.pdfs || {})[p.k] = URL.createObjectURL(blob); if (S.t === 'man' && C.aba() === 'rdo') des(); };
+    for (const p of falt.filter(p => p.k !== 'manual')) await baixaPdf(p); // modelos primeiro: são leves
     for (let i = 1; i <= m.paginas; i++) { if (tem.has(i)) continue; const q = await C.post({ acao: 'rdo_manual', pagina: i }); if (!q.ok) return; const blob = b64blob(q.b64);
       await C.salvar('manual', { k: i, v: m.v, blob }); if (S.t === 'man' && C.aba() === 'rdo') { (S.pgs = S.pgs || {})[i] = URL.createObjectURL(blob); des(); } }
+    for (const p of falt.filter(p => p.k === 'manual')) await baixaPdf(p);
     if (!MAN.pronto) { MAN.pronto = 1; await C.salvar('cfg', MAN); if (S.t === 'man' && C.aba() === 'rdo') des(); }
   } catch (e) {} finally { baixando = false; }
 }
-const b64blob = b => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+const b64blob = (b, t) => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: t || 'image/jpeg' });
 function zoom(s) { // 100% = largura da tela; mantém no lugar o ponto que está no meio da tela
   const z = ZM[ZM.indexOf(S.z) + s]; if (!z) return; const t = C.tela, m = $('.man21'), b = t.getBoundingClientRect(), y = b.top + t.clientHeight / 2, im = [...m.children].find(i => i.getBoundingClientRect().bottom >= y) || m.lastElementChild; if (!im) return;
   const r = im.getBoundingClientRect(), fy = (y - r.top) / r.height, x = m.getBoundingClientRect().left + m.clientWidth / 2, fx = (x - r.left) / r.width; S.z = z; m.style.setProperty('--z', z + '%');
@@ -432,17 +456,18 @@ async function clique(ev) {
   if (d.pc) { S.pc = d.pc; S.fx = 0; if (d.pc !== 'F' && !S.ed.it && !PLACAS[S.ed.cod]) S.ed.cod = ''; return des(); }
   if (d.pl) { const q = S.ed; if (q.it) q.it = q.pel = q.os = q.tam = q.la = q.al = q.dm = q.pf = ''; q.vl = ''; q.cod = q.cod === d.pl ? '' : d.pl; return des(); }
   if (d.fab) { const f = FAB[d.fab], q = S.ed, m = tamF(f); Object.assign(q, { vl: '', cod: f.cod, os: f.os, it: String(f.it), pf: '', pel: f.pel || '' }, AR[m] ? { tam: m, la: '', al: '', dm: '' } : /^D=/.test(m) ? { tam: OUT, la: '', al: '', dm: dec(f.w) } : { tam: OUT, la: dec(f.w), al: dec(f.h), dm: '' }); if (f.serv) q.serv = f.serv; if (q.poste !== '"') Object.assign(q, { poste: f.po || '', cp: f.cp || '', pf: f.pf || '', np: '' }); des(); return C.aviso(`Preenchido pela OS ${f.os}: medida ${medF(f)}${f.pel ? ', película ' + nPel(f.pel) : ''}${f.cp ? ` e poste de ${f.cp} m` : ''}.`); }
-  if (d.loc) { [S.ed.rod, S.ed.km, S.ed.lado] = daFab(S.ed).loc[d.loc]; return des(); }
+  if (d.loc) { [S.ed.rod, S.ed.km, S.ed.lado] = daFab(S.ed).loc[d.loc]; S.ed.km = window.KM_LE(S.ed.km) || S.ed.km; return des(); }
   if (d.gps) { const e = S.ed; b.disabled = true; b.textContent = 'Lendo o GPS…'; const g = await C.gps(), k = g && await C.kmDe(g.lat, g.lon); if (S.ed !== e) return; if (k) { if (e.rod && e.rod !== k.rod) C.aviso(`Rodovia trocada para ${C.nomeRod(k.rod)}, pelo GPS.`, 5000); else C.aviso(`${C.nomeRod(k.rod)} km ${k.km}, pelo GPS (precisão de ${g.acc} m).`); e.rod = k.rod; e[d.gps] = k.km; } else C.aviso(g ? 'Você está longe das rodovias da CRNOR. Digite o km.' : 'Não consegui ler o GPS. Digite o km.'); return des(); }
   if (d.eq) { const q = T().eq, i = q.indexOf(d.eq); i < 0 ? q.push(d.eq) : q.splice(i, 1); return des(); }
   if (d.man) { await guardar(1); await ir('man'); const p = $('#pg' + d.man); if (p) p.scrollIntoView(); return; }
-  if (d.zm) zoom(+d.zm);
+  if (d.zm) return zoom(+d.zm);
+  if (d.im) { S.im = S.im === d.im ? '' : d.im; return des(); } if (d.mod) { S.mod = d.mod; return des(); } if (d.imp) return imprimir(d.imp);
 }
 function digitou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
   if (t.id === 'i-busca') { S.bn = t.value; document.querySelectorAll('[data-eq]').forEach(b => { b.hidden = !achaN(b.dataset.eq); }); return; }
   if (d.in) {
-    const [o, c] = d.in.split('.'); if (o === 'ed' && /^(ki|kf|km)$/.test(c)) t.value = mask(t.value); (o === 'ed' ? S.ed : T())[c] = t.value;
+    const [o, c] = d.in.split('.'); if (o === 'ed' && /^(ki|kf|km)$/.test(c)) t.value = maskKm(t, ev.data); (o === 'ed' ? S.ed : T())[c] = o === 'ed' && /^(ki|kf|km)$/.test(c) ? window.KM_LE(t.value) || t.value : t.value;
     if (S.t === 'ed:plac' && c === 'os') { if (S.ed.it) { S.ed.it = ''; des(); const i = $('#i-os'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } document.querySelectorAll('[data-ch="ed.os"]').forEach(b => { const v = b.dataset.v === S.ed.os; b.classList.toggle('s', v); b.setAttribute('aria-pressed', v); }); }
     if (S.t === 'ed:plac' && o === 'ed') { const e = S.ed; if (c === 'cod') { e.it = e.vl = ''; if (/^[ra]-?\d/i.test(t.value) || S.pc === 'F') S.pc = catP(t.value) === 'F' ? 'R' : catP(t.value); S.fx = 0; $('#fita').outerHTML = fita(); $('#c-pl').textContent = PLACAS[e.cod] || ''; document.querySelectorAll('[data-pc]').forEach(b => b.classList.toggle('s', b.dataset.pc === S.pc)); }
       for (const m in LIV) { const [a, b, q] = LIV[m]; if ($('#ca-' + m)) { const z = c === q && t.value ? [a, b] : (c === a || c === b) && t.value ? [q] : []; z.forEach(x => { e[x] = ''; $('#i-' + x).value = ''; }); $('#ca-' + m).innerHTML = conta(m); } } }
@@ -453,6 +478,7 @@ function digitou(ev) {
 function mudou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
   if ('dt' in d) { S.R.d = t.value; S.od = 1; return des(); } if ('pg' in d) { const p = $('#pg' + t.value); return p ? p.scrollIntoView() : C.aviso('Essa página ainda não baixou.'); }
+  if (/^ed\.(ki|kf|km)$/.test(d.in || '') && t.value) { const k = window.KM_LE(t.value); if (k) { t.value = k; t.dataset.sep = ''; } else C.aviso(/[+]/.test(t.value) ? 'Escreva os metros com 3 números: 45+005 ou 45+500.' : 'Escreva o km e os metros: 45+300 ou 45,300.', 6000); }
   const m = /^ed\.(cp|la|al|dm|rl|rh|rd)$/.exec(d.in || ''); if (m) S.ed[m[1]] = t.value = dec(t.value);
   if (d.in === 'ed.cod') { const k = Object.keys(PLACAS).find(x => nu(x) === nu(S.ed.cod)); if (k) S.ed.cod = k; }
   if (/^ed\.(be|bd|es|ed|cod|cp|la|al|dm|rl|rh|rd)$/.test(d.in || '')) { const e = S.ed; setTimeout(() => { if (S.ed !== e || C.aba() !== 'rdo') return; const a = document.activeElement && document.activeElement.id; des(); if (a && $('#' + a)) $('#' + a).focus(); }, 120); }

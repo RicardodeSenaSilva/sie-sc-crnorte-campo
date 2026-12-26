@@ -15,7 +15,7 @@ const DEMO = /[?&]demo\b/.test(location.search); // modo demonstração só se p
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '21 (26/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '22 (26/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -534,7 +534,7 @@ function telaNovo() {
   tela.innerHTML = `<div class="vol"><button id="volta" aria-label="Voltar">‹</button><div><b>Novo ponto</b><span>Arraste o mapa ou toque para marcar o local</span></div></div>
     <div id="mapa-n" class="mapa-r"></div>
     <div class="card form" id="f-novo">
-      <div class="dup"><label>Rodovia<select id="n-rod"></select></label><label>KM<input id="n-km" inputmode="decimal" placeholder="Ex.: 12,350"></label></div>
+      <div class="dup"><label>Rodovia<select id="n-rod"></select></label><label>KM<input id="n-km" inputmode="decimal" placeholder="Ex.: 12,350 ou 12+350"></label></div>
       <small class="mut" id="n-onde">Lendo a posição…</small>
       <label>Tipo de serviço<select id="n-lay">${LAYOUTS.map(l => `<option value="${esc(l[0])}">${esc(l[1])}</option>`).join('')}</select></label>
       <label>Serviço<input id="n-serv" maxlength="80" placeholder="Ex.: Placa R-19 60 km/h, seta de retorno"></label>
@@ -564,9 +564,10 @@ function telaNovo() {
   if (!np.doMapa) gps().then(g => { if (!g || !mapa) return; pos.acc = g.acc; mk.setLatLng([g.lat, g.lon]); mapa.setView([g.lat, g.lon], 17); atualiza(); });
   seguirPosicao(false);
   $('#n-ok').onclick = async () => {
-    const km = Number($('#n-km').value.trim().replace(',', '.')), rod = selRod.value, serv = $('#n-serv').value.trim();
+    const km = kmNum($('#n-km').value.trim()), rod = selRod.value, serv = $('#n-serv').value.trim();
     if (!rod) { aviso('Escolha a rodovia.'); return; }
-    if (!isFinite(km) || km < 0 || km > 1000 || $('#n-km').value.trim() === '') { aviso('Informe o km (ex.: 12,350).'); return; }
+    if ($('#n-km').value.includes('+') && !window.KM_LE($('#n-km').value)) { aviso('Escreva os metros com 3 números: 45+005 ou 45+500.'); return; }
+    if (!isFinite(km) || km < 0 || km > 1000 || $('#n-km').value.trim() === '') { aviso('Informe o km (ex.: 12,350 ou 12+350).'); return; }
     if (!serv) { aviso('Descreva o serviço (ex.: Placa R-19).'); return; }
     const id = 'X' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
     const x = { id, rod, km, lat: pos.lat, lon: pos.lon, precisao: pos.acc, trecho, layout: $('#n-lay').value, serv, desc: $('#n-desc').value.trim(), mat: $('#n-mat').value.trim(),
@@ -824,7 +825,7 @@ const ddmm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
 const SEM = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
 const TURNOS = [['MANHA', 'Manhã'], ['TARDE', 'Tarde'], ['NOITE', 'Noite']];
 const COND = { B: 'Bom', IN: 'Instável', C: 'Chuvoso', IM: 'Impraticável' }, RANK = { B: 1, IN: 2, C: 3, IM: 4 };
-const kmNum = s => { const m = /^(\d+)\+(\d{1,3})$/.exec(String(s || '').trim()); return m ? +m[1] + (+m[2]) / 1000 : parseFloat(String(s || '').replace(',', '.')); };
+const kmNum = s => { s = window.KM_LE(s) || s; const m = /^(\d+)\+(\d{1,3})$/.exec(String(s || '').trim()); return m ? +m[1] + (+m[2]) / 1000 : parseFloat(String(s || '').replace(',', '.')); };
 const fmtKmFaixa = (a, b) => isFinite(a) && isFinite(b) && a !== '' && b !== '' ? `km ${String(a).replace('.', ',')} a ${String(b).replace('.', ',')}` : '';
 // Medições: a 1ª vem do config (15 a 31/12/2026); as seguintes vão do dia seguinte ao fim da anterior até o fim do mês
 function periodos() {
