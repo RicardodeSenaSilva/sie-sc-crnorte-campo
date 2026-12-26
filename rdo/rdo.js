@@ -109,7 +109,7 @@ const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 
   const i = Math.max(Math.min(n(a.ki), n(a.kf)), Math.min(n(b.ki), n(b.kf))), f = Math.min(Math.max(n(a.ki), n(a.kf)), Math.max(n(b.ki), n(b.kf))); if (f <= i) return 0;
   return k === 'disp' ? a.sg === b.sg && a.lado === b.lado : a.tipo === b.tipo && (a.tipo === 't' ? a.tl === b.tl && a.cor === b.cor : a.tipo === 'a' ? a.dsc === b.dsc && (a.tx || '') === (b.tx || '') : ['be', 'bd', 'es', 'ed'].some(c => n(a[c]) && n(b[c]))); };
 const repet = () => KS.flatMap(k => T()[k].flatMap((e, i) => { if (e.dok || (S.R.orig && S.R.orig.dados[k].some(o => o.u === e.u))) return [];
-  const x = outros().find(x => x.d === S.R.d && ((x.dados || {})[k] || []).some(b => mesma(k, e, b))); return x ? [[k, i, `em outro RDO seu desse dia, ${x.via === 'FOTO' ? 'por foto' : 'pelo app'}`]] : T()[k].slice(0, i).some(b => mesma(k, e, b)) ? [[k, i, 'neste mesmo RDO']] : []; }));
+  const x = outros().find(x => x.d === S.R.d && (((x.via === 'FOTO' ? x.lido : x.dados) || {})[k] || []).some(b => !b.fora && mesma(k, e, b))); return x ? [[k, i, `em outro RDO seu desse dia, ${x.via === 'FOTO' ? 'por foto' : 'pelo app'}`]] : e.poste !== '"' && T()[k].slice(0, i).some(b => mesma(k, e, b)) ? [[k, i, 'neste mesmo RDO']] : []; }));
 /* saldo da OS da fábrica: servidor + o que está neste celular e ainda não subiu */
 const restam = f => { const k = f.os + '|' + f.it, na = new Set(SRV.lista.flatMap(x => x.zer ? [] : ((x.dados || {}).plac || []).map(p => p.u)));
   const aqui = [...LOC.filter(x => meu(x) && x.st === 'env' && !x.zer && !SRV.lista.some(s => s.id === x.id)).flatMap(x => x.dados.plac || []), ...(S.R ? S.R.dados.plac.filter((p, j) => !(S.k === 'plac' && j === S.ix)) : [])].filter(p => p.os === f.os && String(p.it) === String(f.it) && ['I', 'S'].includes(p.serv) && !na.has(p.u)).length;
@@ -169,18 +169,33 @@ function etiqueta(x) {
   const f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, av = avisosDe(x).length;
   if (x.erro) return ['Não aceito', 'erro', textoErro(x.erro)]; if (x.zer) return ['Zerado', '', x.mot ? 'Motivo: ' + x.mot : '']; if (x.pend) return ['No celular', 'fila', 'Sobe sozinho quando houver sinal'];
   if (x.fec) return ['Medição fechada', '', x.res]; if (av) return ['Corrigir', 'erro', av === 1 ? '1 aviso para você resolver' : av + ' avisos para você resolver']; if (f) return ['Falta completar', 'erro', f === 1 ? '1 campo em branco' : f + ' campos em branco'];
-  if (x.sit === 'med') return ['Na medição', 'ok', x.res]; return x.via === 'FOTO' ? ['Foto recebida', '', x.res] : ['Recebido', '', x.res];
+  if (x.sit === 'med') return ['Na medição', 'ok', x.res]; if (x.sit === 'fora') return ['Lançado pelo app', '', x.res]; return x.via === 'FOTO' ? ['Foto recebida', '', x.res] : ['Recebido', '', x.res];
 }
 const avisosDe = x => x.zer || x.fec ? [] : [...(x.avisos || []).filter(a => !(x.conf || []).includes(a.c)), ...(x.exc || []).map(u => { const p = ((x.dados || {}).plac || []).find(e => e.u === u) || {}; return { tx: `A placa ${p.cod || ''} da OS ${p.os || ''}, item ${p.it || ''}, já tinha sido implantada em outro RDO. Vale a primeira. Se foi outra placa, corrija.`, so: 1 }; })];
 const ERROS = { perfil: 'Seu acesso não tem a seção RDO liberada. Fale com o escritório.', data: 'O dia da execução não foi aceito. Confira a data e o relógio do celular.', zerado: 'Este RDO já tinha sido zerado.', fechada: 'A medição deste período já fechou. Avise o Ricardo.', linha_removida: 'Falta uma linha que já estava no RDO emitido.', grande: 'RDO grande demais. Divida em dois.', dados: 'O servidor não entendeu os dados deste RDO. Avise o escritório.', motivo: 'Faltou o motivo.', tamanho: 'A foto ficou grande demais. Tire outra.', formato: 'A foto não pôde ser lida. Tire outra.' };
 const textoErro = e => ERROS[e] || 'O servidor não aceitou: ' + e;
+
+/* ---- manual e modelos de RDO em PDF: salvar no celular ou imprimir, também sem sinal ---- */
+function botoesPdf() {
+  const l = MAN && MAN.pdfs || [], P = S.pdfs || {}, md = l.filter(p => p.k !== 'manual'), man = l.find(p => p.k === 'manual'), p = S.im === 'man' ? man : md.find(x => x.k === S.mod); if (!l.length) return '';
+  const ac = x => !P[x.k] ? `<p class="sub">${C.online() ? 'Baixando o arquivo. Os botões aparecem quando terminar.' : 'Este arquivo ainda não está no celular. Abra esta tela uma vez com internet.'}</p>`
+    : `<div class="d2"><a class="bt pri" href="${P[x.k]}" download="${esc(x.arq)}" data-salvo>Salvar no celular</a><button type="button" class="bt" data-imp="${esc(x.k)}">Imprimir ou enviar</button></div>${x.k === 'manual' ? '' : '<p class="sub">Imprima em A4, deitado (paisagem), uma folha por modelo.</p>'}`;
+  return `<div class="pe pdfs"><div class="d2">${man ? `<button type="button" class="bt ${S.im === 'man' ? 'esc' : ''}" data-im="man" aria-expanded="${S.im === 'man'}">Salvar/Imprimir (Manual)</button>` : ''}${md.length ? `<button type="button" class="bt ${S.im === 'mod' ? 'esc' : ''}" data-im="mod" aria-expanded="${S.im === 'mod'}">Salvar/Imprimir (Modelo RDO)</button>` : ''}</div>`
+    + (S.im ? `<div class="card f">${S.im === 'mod' ? lb('Qual modelo de RDO?', `<div class="ch">${md.map(x => `<button type="button" data-mod="${esc(x.k)}" class="${S.mod === x.k ? 's' : ''}" aria-pressed="${S.mod === x.k}">${esc(x.t)}</button>`).join('')}</div>`) : ''}${p ? ac(p) : S.im === 'mod' ? '<p class="sub">Toque no modelo que você quer.</p>' : ''}</div>` : '') + '</div>';
+}
+async function imprimir(k) { // celular: menu do Android (impressora, WhatsApp…); computador: abre o PDF em outra aba para imprimir
+  const p = MAN.pdfs.find(x => x.k === k), g = (await C.todos('manual')).find(x => x.k === 'pdf:' + k); if (!p || !g) return;
+  const f = new File([g.blob], p.arq, { type: 'application/pdf' });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (!window.open(S.pdfs[k], '_blank')) C.aviso('Não consegui abrir. Use Salvar no celular e imprima pelo arquivo.', 6000);
+}
 
 /* ---- telas ---- */
 const X = {
 home() {
   const L = meus(), r = rascunho('rasc'), rf = rascunho('rascf'), rt = LOC.filter(x => meu(x) && x.st === 'retif'), o = ontem(), dom = new Date(o + 'T12:00:00').getDay() === 0;
   return `${L.length && !dom && !L.some(x => x.d === o && !x.zer) ? `<div class="av" style="margin-top:14px"><b>Ainda não há RDO de ontem, ${dma(o).slice(0, 5)}.</b> Se teve serviço, mande a foto ou preencha pelo app.</div>` : ''}<div class="duplo">
-<button type="button" class="gb pri" data-ir="foto">${G.foto}<span><b>Foto do RDO preenchido</b><small>${rf ? 'Continuar a que você começou' : 'A foto é guardada e enviada'}</small></span><i>›</i></button>
+<button type="button" class="gb pri" data-ir="foto">${G.foto}<span><b>Foto do RDO preenchido</b><small>${rf ? 'Continuar a que você começou' : 'A folha é lida e entra na medição'}</small></span><i>›</i></button>
 <button type="button" class="gb pri" data-ir="top">${G.pre}<span><b>Preencher RDO</b><small>${r ? 'Continuar o que você começou' : 'Começar um novo'}</small></span><i>›</i></button>
 <button type="button" class="gb man" data-ir="man">${G.man}<span><b>Manual de instruções preenchimento RDO</b><small>${MAN && MAN.pronto ? 'Abre também sem sinal' : 'Baixa com internet e depois abre sem sinal'}</small></span><i>›</i></button></div>
 <div class="sec">Meus RDOs</div>
@@ -192,7 +207,7 @@ ${L.length || r ? '' : '<p class="vazio">Você ainda não tem RDO aqui.</p>'}
 },
 foto() {
   const R = S.R, sel = FOLHAS.filter(x => T().fol.includes(x)), fs = FT.filter(f => f.rdo === R.id), pr = sel.length && sel.every(x => fs.some(f => f.folha === x));
-  return volta('Foto do RDO preenchido', 'Folha de papel', 'home') + `<div class="av"><b>A leitura automática ainda está em teste.</b> Por enquanto a foto é guardada e enviada, e o serviço dela ainda não entra sozinho na medição.</div><div class="card f">
+  return volta('Foto do RDO preenchido', 'Folha de papel', 'home') + `<div class="av"><b>A folha é lida ${quando()}</b> e entra sozinha na medição. A linha que não der para ler com certeza volta para você como aviso. Vale o dia escrito na folha.</div><div class="card f">
 ${campoDia('Dia em que o serviço foi feito')}
 ${lb('Quais folhas você usou?', `<div class="ch">${FOLHAS.map(x => `<button type="button" data-ff="${x}" class="${sel.includes(x) ? 's' : ''}" aria-pressed="${sel.includes(x)}">${x}</button>`).join('')}</div>`)}
 ${sel.map(x => lb(x, `<div class="ft3">${fs.filter(f => f.folha === x).map(f => `<div class="ftm"><img src="${urlDe(f.blob)}" alt="Foto da folha ${x}"><button type="button" data-ftx="${f.id}">Tirar</button></div>`).join('')}<button type="button" data-fo="${x}" data-o="Câmera">+ Câmera</button><button type="button" data-fo="${x}" data-o="Galeria">+ Galeria</button></div>${fs.filter(f => f.folha === x && f.alertas.length).map(f => `<p class="sub fal">${esc(f.alertas.join('. '))}.</p>`).join('')}`, 'uma foto por folha')).join('')}
@@ -200,15 +215,15 @@ ${sel.map(x => lb(x, `<div class="ft3">${fs.filter(f => f.folha === x).map(f => 
 <div class="pe"><button type="button" class="bt pri" data-act="mandaf" ${pr && !erroDia() ? '' : 'disabled'}>Enviar RDO</button><p class="aj m0">${!R.d ? 'Escolha o dia para enviar.' : pr ? 'Sem sinal, a foto fica guardada e sobe quando a internet voltar.' : 'Falta a foto de cada folha marcada.'}</p></div>`;
 },
 meu() {
-  const x = achar(S.m); if (!x) return X.home(); const av = avisosDe(x), f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, D = x.dados || {}, vivo = !x.zer && !x.fec && !x.erro, h = (x.h || []).filter(y => y.op === 'retif' || y.op === 'confirma');
+  const x = achar(S.m); if (!x) return X.home(); const av = avisosDe(x), f = x.via === 'APP' && !x.zer ? faltas(x.dados || {}).length : 0, D = (x.via === 'FOTO' ? x.lido : x.dados) || {}, vivo = !x.zer && !x.fec && !x.erro, h = (x.h || []).filter(y => y.op === 'retif' || y.op === 'confirma');
   const st = x.erro ? `<div class="av ver"><b>O servidor não aceitou.</b> ${esc(textoErro(x.erro))}</div>` : x.zer ? `<div class="av"><b>Zerado por você${x.zem ? ' em ' + dh(x.zem) : ''}.</b> Motivo: ${esc(x.mot)}. Não conta na medição, mas continua guardado, e o Ricardo vê.</div>`
     : x.fec ? '<div class="av"><b>A medição deste período já fechou.</b> Avise o Ricardo para o acerto entrar na próxima medição.</div>' : x.pend ? '<div class="av"><b>Guardado no celular.</b> Sobe sozinho quando houver sinal.</div>'
     : av.length ? `<div class="av ver"><b>${av.length === 1 ? 'Há 1 aviso' : `Há ${av.length} avisos`} para você resolver.</b></div>` : f ? `<div class="av ver"><b>Faltam campos.</b> As linhas incompletas ficam fora da medição até você completar. Toque em Retificar dados.</div>`
-    : x.sit === 'med' ? '<div class="av vd"><b>Este RDO está na planilha da medição.</b></div>' : x.via === 'FOTO' ? '<div class="av"><b>Foto recebida.</b> A leitura automática ainda está em teste, então este RDO ainda não entrou na medição.</div>' : `<div class="av vd"><b>RDO recebido pelo escritório.</b> Entra na planilha da medição ${quando()}.</div>`;
+    : x.sit === 'med' ? '<div class="av vd"><b>Este RDO está na planilha da medição.</b></div>' : x.via === 'FOTO' ? (x.sit === 'fora' ? '<div class="av"><b>Esta folha ficou fora da medição.</b> Você informou que já lançou pelo app.</div>' : `<div class="av"><b>Foto recebida.</b> A folha é lida ${quando()} e entra na medição.</div>`) : `<div class="av vd"><b>RDO recebido pelo escritório.</b> Entra na planilha da medição ${quando()}.</div>`;
   const fl = FT.filter(q => q.rdo === x.id);
   return volta('RDO de ' + dma(x.d), (x.via === 'FOTO' ? 'por foto' : 'pelo app') + (nDia(x) ? ' · ' + nDia(x) : ''), 'home') + `<p class="bn" style="margin:12px 14px 0">Serviço feito em ${dma(x.d)}. Enviado em ${dh(x.em)}.</p>` + st
-    + av.map(a => `<div class="card f"><p class="sub" style="color:var(--ink)">${esc(a.tx)}</p><div class="d2"><button type="button" class="bt" data-act="retif">Corrigir</button>${a.so ? '' : `<button type="button" class="bt" data-conf="${esc(a.c)}">Está certo assim</button>`}</div></div>`).join('')
-    + KS.filter(k => (D[k] || []).length).map(k => `<div class="card f"><b>${TIT[k]}</b>${D[k].map(e => { const r = resumo(k, e); return `<p class="sub" style="color:var(--ink)"><b>${esc(r[0])}</b><br>${esc(r[1])}</p>`; }).join('')}</div>`).join('')
+    + av.map(a => `<div class="card f"><p class="sub" style="color:var(--ink)">${esc(a.tx)}</p><div class="d2">${a.so && x.via === 'FOTO' ? `<button type="button" class="bt" data-ir="top">Lançar pelo app</button><button type="button" class="bt" data-conf="${esc(a.c)}">Já lancei</button>` : '<button type="button" class="bt" data-act="retif">Corrigir</button>'}${a.so ? '' : `<button type="button" class="bt" data-conf="${esc(a.c)}">Está certo assim</button>`}</div></div>`).join('')
+    + KS.filter(k => (D[k] || []).length).map(k => `<div class="card f"><b>${TIT[k]}${x.via === 'FOTO' ? ', lido da foto' : ''}</b>${D[k].map(e => { const r = resumo(k, e); return `<p class="sub" style="color:var(--ink)"><b>${esc(r[0])}</b><br>${esc(r[1])}${e.fora ? '<br><b class="fal">Fora da medição.</b>' : ''}</p>`; }).join('')}</div>`).join('')
     + (fl.length || (x.fotos || []).length ? `<div class="card f"><b>Fotos da folha</b><div class="ft3">${fl.length ? fl.map(q => `<button type="button" class="ftv" data-ver="${q.id}"><img src="${urlDe(q.blob)}" alt="Foto da folha ${esc(q.folha)}"></button>`).join('') : x.fotos.map(q => `<button type="button" data-arq="${esc(q.arq)}">Ver ${esc(q.fol)}</button>`).join('')}</div></div>` : '')
     + (h.length ? `<div class="card f"><b>Retificações</b>${h.map(y => `<p class="sub" style="color:var(--ink)">${dh(y.em)}<br>${esc(y.tx).replace(/&#10;|\n/g, '<br>')}</p>`).join('')}</div>` : '')
     + `<div class="pe" style="padding-top:14px">${x.via === 'APP' ? '<button type="button" class="bt" data-act="folha">Ver a folha</button>' : ''}${x.erro ? '<button type="button" class="bt pri" data-act="reabre">Corrigir e enviar de novo</button>' : ''}${vivo ? (S.zr ? `<b>Por que zerar este RDO?</b><p class="aj m0">Ele inteiro deixa de contar na medição e não volta. Você faz outro no lugar.</p><div class="ch">${['Dia errado', 'Rodovia errada', 'Mandei duas vezes'].map(m => `<button type="button" data-mo="${m}">${m}</button>`).join('')}</div><div class="card f"><label><span>Outro motivo</span><input id="i-mo" maxlength="150"></label></div><button type="button" class="bt exc" data-act="zeroutro">Zerar com este motivo</button><button type="button" class="bt" data-act="desist">Cancelar</button>`
@@ -280,7 +295,7 @@ folha() {
 },
 man() {
   const pg = MAN && MAN.paginas || 0, ok = S.pgs || {}, tem = Object.keys(ok).length;
-  return volta('Manual do RDO', pg ? `${pg} páginas` : 'Instruções de preenchimento', S.mv || 'home') + (tem ? `<div class="barra manb"><div class="zm" role="group" aria-label="Tamanho da página"><button type="button" data-zm="-1" aria-label="Diminuir" ${S.z <= ZM[0] ? 'disabled' : ''}>−</button><output id="zmv" aria-live="polite">${S.z}%</output><button type="button" data-zm="1" aria-label="Aumentar" ${S.z >= ZM[ZM.length - 1] ? 'disabled' : ''}>+</button></div><select id="i-pg" data-pg aria-label="Ir para a página">${(MAN.indice || []).map(x => `<option value="${Number(x[0])}">${esc(x[1])}</option>`).join('')}</select></div>` : '')
+  return volta('Manual do RDO', pg ? `${pg} páginas` : 'Instruções de preenchimento', S.mv || 'home') + botoesPdf() + (tem ? `<div class="barra manb"><div class="zm" role="group" aria-label="Tamanho da página"><button type="button" data-zm="-1" aria-label="Diminuir" ${S.z <= ZM[0] ? 'disabled' : ''}>−</button><output id="zmv" aria-live="polite">${S.z}%</output><button type="button" data-zm="1" aria-label="Aumentar" ${S.z >= ZM[ZM.length - 1] ? 'disabled' : ''}>+</button></div><select id="i-pg" data-pg aria-label="Ir para a página">${(MAN.indice || []).map(x => `<option value="${Number(x[0])}">${esc(x[1])}</option>`).join('')}</select></div>` : '')
     + (tem < pg || !pg ? `<div class="av" id="man-st">${!C.online() ? 'Sem sinal agora. O manual baixa sozinho quando houver internet.' : pg ? `Baixando o manual: ${tem} de ${pg} páginas.` : S.semMan ? 'O manual ainda não foi colocado no sistema. Fale com o escritório.' : 'Buscando o manual…'}</div>` : '')
     + `<div class="man21" style="--z:${S.z}%">${Array.from({ length: pg }, (_, i) => ok[i + 1] ? `<img id="pg${i + 1}" src="${ok[i + 1]}" width="1111" height="785" style="height:auto" alt="Página ${i + 1} do manual">` : '').join('')}</div>`;
 } };
@@ -311,7 +326,7 @@ async function ir(t) {
   if (t === 'home') { if (S.R) await guardar(1); S.R = null; S.ed = null; LOC = await C.todos('rdo'); }
   if (t === 'top' && !S.R || t === 'foto') { const st = t === 'foto' ? 'rascf' : 'rasc'; S.R = rascunho(st) || novoRasc(st); if (t === 'top' && S.R.ed && S.R.ed.e) S.ed = null; }
   if (t.startsWith('ed:')) { S.k = t.slice(3); if (S.k === 'plac') { S.pc = S.ed.it ? 'F' : catP(S.ed.cod); S.fx = null; } } else if (t !== 'man' && t !== 'top') { S.ed = null; if (S.R) S.R.ed = null; }
-  if (t === 'man') { S.mv = S.t === 'man' ? S.mv : S.t; abrirManual(); }
+  if (t === 'man') { S.im = ''; S.mv = S.t === 'man' ? S.mv : S.t; abrirManual(); }
   if (t !== 'folha') S.fl = 0;
   S.t = t; des(1);
 }
@@ -377,18 +392,22 @@ async function recebeuFoto(arq, folha, origem) {
 
 /* ---- manual ---- */
 const ZM = [50, 75, 100, 125, 150, 200, 250, 300]; let baixando = false;
-async function abrirManual() { const p = {}; for (const x of await C.todos('manual')) if (MAN && x.v === MAN.v) p[x.k] = URL.createObjectURL(x.blob); Object.values(S.pgs || {}).forEach(u => URL.revokeObjectURL(u)); S.pgs = p; if (S.t === 'man' && C.aba() === 'rdo') des(); baixarManual(); }
+async function abrirManual() { const p = {}; const q = {}; for (const x of await C.todos('manual')) { const f = MAN && (MAN.pdfs || []).find(y => 'pdf:' + y.k === x.k); if (f ? f.v === x.v : MAN && x.v === MAN.v) (f ? q : p)[f ? f.k : x.k] = URL.createObjectURL(x.blob); } [S.pgs, S.pdfs].forEach(o => Object.values(o || {}).forEach(u => URL.revokeObjectURL(u))); S.pgs = p; S.pdfs = q; if (S.t === 'man' && C.aba() === 'rdo') des(); baixarManual(); }
 async function baixarManual() { // baixa uma vez, página por página; se o sinal cair, continua depois de onde parou
   if (baixando || !C.online() || !C.api() || !C.usu()) return; baixando = true;
   try {
     const j = await C.post({ acao: 'rdo_manual' }); if (!j.ok) { S.semMan = j.erro === 'sem_manual'; return; }
-    const m = j.manual, tem = new Set((await C.todos('manual')).filter(x => x.v === m.v).map(x => x.k)); if (!MAN || MAN.v !== m.v) { MAN = { k: 'rdo_man', ...m, pronto: 0 }; await C.salvar('cfg', MAN); S.pgs = {}; }
+    const m = j.manual, gu = await C.todos('manual'), tem = new Set(gu.filter(x => x.v === m.v).map(x => x.k)), pdfs = JSON.stringify(m.pdfs || []);
+    if (!MAN || MAN.v !== m.v) { MAN = { k: 'rdo_man', ...m, pronto: 0 }; await C.salvar('cfg', MAN); S.pgs = {}; } else if (JSON.stringify(MAN.pdfs || []) !== pdfs) { MAN.pdfs = m.pdfs || []; await C.salvar('cfg', MAN); if (S.t === 'man' && C.aba() === 'rdo') des(); }
+    const falt = (m.pdfs || []).filter(p => !gu.some(x => x.k === 'pdf:' + p.k && x.v === p.v)), baixaPdf = async p => { const q = await C.post({ acao: 'rdo_manual', pdf: p.k }); if (!q.ok) return; const blob = b64blob(q.b64, 'application/pdf'); await C.salvar('manual', { k: 'pdf:' + p.k, v: p.v, blob }); (S.pdfs = S.pdfs || {})[p.k] = URL.createObjectURL(blob); if (S.t === 'man' && C.aba() === 'rdo') des(); };
+    for (const p of falt.filter(p => p.k !== 'manual')) await baixaPdf(p); // modelos primeiro: são leves
     for (let i = 1; i <= m.paginas; i++) { if (tem.has(i)) continue; const q = await C.post({ acao: 'rdo_manual', pagina: i }); if (!q.ok) return; const blob = b64blob(q.b64);
       await C.salvar('manual', { k: i, v: m.v, blob }); if (S.t === 'man' && C.aba() === 'rdo') { (S.pgs = S.pgs || {})[i] = URL.createObjectURL(blob); des(); } }
+    for (const p of falt.filter(p => p.k === 'manual')) await baixaPdf(p);
     if (!MAN.pronto) { MAN.pronto = 1; await C.salvar('cfg', MAN); if (S.t === 'man' && C.aba() === 'rdo') des(); }
   } catch (e) {} finally { baixando = false; }
 }
-const b64blob = b => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+const b64blob = (b, t) => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: t || 'image/jpeg' });
 function zoom(s) { // 100% = largura da tela; mantém no lugar o ponto que está no meio da tela
   const z = ZM[ZM.indexOf(S.z) + s]; if (!z) return; const t = C.tela, m = $('.man21'), b = t.getBoundingClientRect(), y = b.top + t.clientHeight / 2, im = [...m.children].find(i => i.getBoundingClientRect().bottom >= y) || m.lastElementChild; if (!im) return;
   const r = im.getBoundingClientRect(), fy = (y - r.top) / r.height, x = m.getBoundingClientRect().left + m.clientWidth / 2, fx = (x - r.left) / r.width; S.z = z; m.style.setProperty('--z', z + '%');
@@ -436,7 +455,8 @@ async function clique(ev) {
   if (d.gps) { const e = S.ed; b.disabled = true; b.textContent = 'Lendo o GPS…'; const g = await C.gps(), k = g && await C.kmDe(g.lat, g.lon); if (S.ed !== e) return; if (k) { if (e.rod && e.rod !== k.rod) C.aviso(`Rodovia trocada para ${C.nomeRod(k.rod)}, pelo GPS.`, 5000); else C.aviso(`${C.nomeRod(k.rod)} km ${k.km}, pelo GPS (precisão de ${g.acc} m).`); e.rod = k.rod; e[d.gps] = k.km; } else C.aviso(g ? 'Você está longe das rodovias da CRNOR. Digite o km.' : 'Não consegui ler o GPS. Digite o km.'); return des(); }
   if (d.eq) { const q = T().eq, i = q.indexOf(d.eq); i < 0 ? q.push(d.eq) : q.splice(i, 1); return des(); }
   if (d.man) { await guardar(1); await ir('man'); const p = $('#pg' + d.man); if (p) p.scrollIntoView(); return; }
-  if (d.zm) zoom(+d.zm);
+  if (d.zm) return zoom(+d.zm);
+  if (d.im) { S.im = S.im === d.im ? '' : d.im; return des(); } if (d.mod) { S.mod = d.mod; return des(); } if (d.imp) return imprimir(d.imp);
 }
 function digitou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
