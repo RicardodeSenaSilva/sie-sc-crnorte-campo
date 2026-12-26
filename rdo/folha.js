@@ -1,0 +1,34 @@
+// Regras que o app e o painel web usam iguais: itens de implantação do contrato e placa diferente da OS da fábrica.
+window.RDO_REGRA = (() => {
+const n = v => Number(String(v ?? '').replace('+', '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0;
+const dec = (v, x = 2) => n(v) ? n(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: x }) : '';
+const OUT = 'OUTRA';
+const PEL = [['III+SI', 'III + SI'], ['X+SI', 'X + SI'], ['X+X', 'X + X', 'placa aérea']]; // os três itens de placa do contrato
+const LIV = { tam: ['la', 'al', 'dm'], tr: ['rl', 'rh', 'rd'] };
+const nomeT = (e, c) => { const [a, b, m] = LIV[c]; return e[c] !== OUT ? e[c] || '' : n(e[m]) ? `D=${dec(e[m])}` : n(e[a]) && n(e[b]) ? `${dec(e[a])}x${dec(e[b])}` : ''; };
+/* implantação: itens do contrato por suporte e tamanho. [nome, explicação, tamanhos que casam, código, poste] */
+const IMP = { P: [['1,00 m', '1 poste, placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168531', 'P8'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168533', 'P10'], ['3,00x1,50', '2 postes', ['3,00x1,50'], 'CPU168536', 'P10'], ['4,00x2,00', '2 postes', ['4,00x2,00'], 'CPU168538', 'P10']],
+  M: [['R-1', 'PARE', ['R1 L=0,414', 'R1 L=0,80'], 'CPU168591'], ['R-2', 'triângulo', ['R2 L=0,90'], 'CPU169027'], ['1,00 m', 'placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168604'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168652'], ['2,00x0,50', 'indicativa estreita', ['2,00x0,50'], 'CPU168650'], ['0,62x1,00', 'ponto de ônibus', ['0,62x1,00'], 'CPU168648'], ['0,50x0,67', 'marco de km', ['0,50x0,67'], 'CPU168646'], ['0,30x0,90', 'marcador de perigo', ['0,30x0,90'], 'CPU168645'], ['0,50x1,50', 'marcador de perigo', ['0,50x1,50'], 'CPU168649'], ['0,50x0,60', 'delineador', ['0,50x0,60'], 'CPU168606']] };
+const temImp = e => ['I', 'S'].includes(e.serv) && /^(P8|P10|PC)$/.test(e.poste || '') && !!nomeT(e, 'tam'), lisImp = e => IMP[e.poste === 'PC' ? 'M' : 'P'];
+const impAuto = e => { const i = temImp(e) && lisImp(e).find(i => i[2].includes(nomeT(e, 'tam')) && (!i[4] || i[4] === e.poste)); return i ? i[0] : ''; };
+const semImp = e => temImp(e) && !impAuto(e), verImp = e => temImp(e) && !!impAuto(e) && !!e.im && e.im !== impAuto(e);
+const medF = f => f.un ? dec(f.w) + ' m' : dec(f.w) + 'x' + dec(f.h), tamF = f => f.un ? 'R1 L=0,80' : Number(f.w) === Number(f.h) && /^R-(?![12]$)/.test(f.cod || '') ? 'D=' + dec(f.w) : Number(f.w) === 1 && Number(f.h) === 1 && /^A-/.test(f.cod || '') ? 'L=1,00' : medF(f), nPel = p => (PEL.find(x => x[0] === p) || ['', p])[1];
+const difOS = (e, f) => { const t = nomeT(e, 'tam'); return f ? [t && t !== tamF(f) && `tamanho ${t}, e na OS está ${tamF(f)}`, f.pel && e.pel && e.pel !== f.pel && `película ${nPel(e.pel)}, e na OS está ${nPel(f.pel)}`].filter(Boolean).join('; ') : ''; };
+return { PEL, LIV, nomeT, IMP, temImp, lisImp, impAuto, semImp, verImp, medF, tamF, nPel, difOS };
+})();
+// Folha pronta do RDO, com as mesmas colunas da folha de papel. Usada pelo app e pelo painel web.
+window.RDO_FOLHA = (r, nomeRod) => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const n = v => Number(String(v ?? '').replace('+', '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0, br = (v, d = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const CIC = { '1X1': 1, '2X2': 2, '2X4': 2, '4X4': 4, '4X12': 4 }, UM = { DF: 'm', AN: 'm', RDF: 'm' }, CH = { N: 'Não houve', M: 'Manhã', T: 'Tarde', D: 'Dia todo' }, TIN = ['Tinta branca (balde)', 'Tinta amarela (balde)', 'Microesfera (saco)', 'Solvente (L)', 'Termoplástico (saco)', 'Plástico a frio (balde)'];
+  const area = e => e.tipo === 'c' ? n(e.lg) * (n(e.be) + n(e.bd) + n(e.es) + 2 * n(e.ed)) : e.tipo === 't' ? n(e.lg) * (e.un === 'm' ? n(e.q) : n(e.q) * (CIC[e.tt] || 0)) : n(e.m2);
+  const med = (e, t, a, b, d) => e[t] !== 'OUTRA' ? e[t] || '' : n(e[d]) ? 'D=' + e[d] : e[a] && e[b] ? `${e[a]}x${e[b]}` : '';
+  const desc = e => e.dsc ? (e.tx ? (e.dsc === 'Outro' ? '' : e.dsc + ': ') + e.tx : e.dsc) : [e.cb && 'Bordo ' + e.cb, e.ce && 'Eixo ' + e.ce].filter(Boolean).join(', ');
+  const tb = (t, h, l) => l.length ? `<div class="sec">${t}</div><div class="rolo" tabindex="0"><table><thead><tr>${h.split('|').map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${l.map(x => `<tr>${x.map(c => `<td>${esc(c || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  const mat = Object.entries(r.mat || {}).filter(([, m]) => m.some(Boolean));
+  return (tb('Pintura', 'RODOVIA|KM INI|KM FIM|MAT.|LARG.|BORDO E|BORDO D|EIXO S.|EIXO D.|TRAC.|LOCAL|COR|Nº FAIXAS|METROS|ÁREA m²|DESCRIÇÃO|OS|TOTAL m²', (r.pint || []).map(e => [nomeRod(e.rod || ''), e.ki, e.kf, e.mat, e.lg, e.be, e.bd, e.es, e.ed, e.tt, e.tl, e.cor, e.tipo === 't' && e.un !== 'm' ? e.q : '', e.tipo === 't' && e.un === 'm' ? e.q : '', e.m2, desc(e), e.os, br(area(e))]))
+    + tb('Tachas e Defensas', 'RODOVIA|KM INI|KM FIM|LADO|SERVIÇO|COR|QUANT.|UNID.|OBS.', (r.disp || []).map(e => [nomeRod(e.rod || ''), e.ki, e.kf, e.lado, e.sg, e.cor, e.q, UM[e.sg] || 'un', [e.os && 'OS ' + e.os, e.obs].filter(Boolean).join(' · ')]))
+    + tb('Placas', 'RODOVIA|KM|LADO|Nº OS FÁBRICA|QUANT.|CÓDIGO|TAMANHO|POSTE (sigla e perfil)|Nº POSTES|COMPR.|SERV.|OBS.', (r.plac || []).map(e => [nomeRod(e.rod || ''), e.km, e.lado, e.it ? e.os + '/' + e.it : e.os, '1', e.cod + (e.vl ? ` (${e.vl})` : ''), med(e, 'tam', 'la', 'al', 'dm'), e.poste === 'PC' && e.pr || e.poste, e.np, e.cp, e.serv, [e.tr && 'Retirada: ' + med(e, 'tr', 'rl', 'rh', 'rd'), e.im && 'IMPL. ' + e.im, e.pel && 'PELÍC. ' + e.pel, e.bra, e.por === 'Sim' && 'EM PÓRTICO', e.obs].filter(Boolean).join(' · ')])) || '<p class="vazio">Nenhum serviço lançado.</p>')
+    + tb('Material', 'MATERIAL|TINHA|RECEBEU|GASTOU|SALDO', mat.map(([i, m]) => [TIN[i], m[2], m[0], m[1], String(Math.round((n(m[2]) + n(m[0]) - n(m[1])) * 100) / 100).replace('.', ',')]))
+    + tb('Dia', 'CARRO APOIO|MÁQUINA|EQUIPE|HORÁRIO|CHUVA OU PARADA|MOTIVO|OBSERVAÇÕES', [[r.carro, r.maq, (r.eq || []).join(', '), (r.h || []).filter(Boolean).join(' · '), CH[r.ch] || 'não informado', r.mot, r.obs]]);
+};

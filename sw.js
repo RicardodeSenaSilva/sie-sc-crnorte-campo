@@ -1,6 +1,6 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v20';
-const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
+const VERSAO = 'sie-crnorte-v21';
+const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'rdo/placas.js', 'rdo/folha.js', 'rdo/rdo.js', 'rdo/rdo.css', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
 // cache: 'reload' = baixa cada arquivo direto do servidor (sem pegar cópia velha do navegador)
@@ -27,7 +27,7 @@ self.addEventListener('fetch', e => {
 // O Android dispara 'sync' quando a rede volta, mesmo com o app fechado. Se o app estiver aberto, ele mesmo envia.
 // Os dados ficam no IndexedDB do app; nada é apagado aqui, só marcado como enviado.
 self.addEventListener('sync', e => { if (e.tag === 'enviar') e.waitUntil(envioFundo()); });
-function idb() { return new Promise((ok, erro) => { const r = indexedDB.open('campo-ct071'); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); }); }
+function idb() { return new Promise((ok, erro) => { const r = indexedDB.open('campo-ct071'); r.onsuccess = () => { const d = r.result; d.onversionchange = () => d.close(); ok(d); }; r.onerror = () => erro(r.error); }); }
 function lerTodos(d, st) { return new Promise((ok, erro) => { if (!d.objectStoreNames.contains(st)) return ok([]); const q = d.transaction(st).objectStore(st).getAll(); q.onsuccess = () => ok(q.result); q.onerror = () => erro(q.error); }); }
 function gravar(d, st, v) { return new Promise((ok, erro) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v); t.oncomplete = ok; t.onerror = () => erro(t.error); }); }
 async function b64(blob) { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
@@ -36,11 +36,21 @@ async function envioFundo() {
   if (abertos.length) { abertos.forEach(c => c.postMessage('enviar')); return; }
   const d = await idb();
   const cfg = (await lerTodos(d, 'cfg')).find(c => c.k === 'envio');
-  if (!cfg || !cfg.api) return;
+  if (!cfg || !cfg.api) { d.close(); return; }
   const post = async corpo => { const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...corpo, token: cfg.token }) }); return r.json(); };
   let falhou = false;
   const marca = async (st, x, j) => { if (j.ok) { x.enviado = new Date().toISOString(); x.erro = ''; } else { x.erro = j.erro || 'recusado'; if (j.erro === 'sessao') throw new Error('sessao'); } await gravar(d, st, x); };
   try {
+    // RDO: só o que é de quem está logado, na ordem em que foi feito; recusado ou sem resposta segura os próximos do mesmo RDO
+    const meu = x => x.por === cfg.nome, evs = (await lerTodos(d, 'rdoev')).sort((a, b) => a.criado.localeCompare(b.criado)), preso = new Set();
+    for (const e of evs.filter(e => !e.enviado && meu(e))) {
+      if (e.recusa || preso.has(e.rdo)) { preso.add(e.rdo); continue; }
+      const j = await post({ acao: 'rdo', id: e.id, rdo: e.rdo, op: e.op, feito: e.criado, ...e.corpo }); if (!j.ok) preso.add(e.rdo); await marca('rdoev', e, j);
+    }
+    for (const p of (await lerTodos(d, 'rdofoto')).filter(p => p.pronto && !p.enviado && meu(p))) {
+      if (evs.some(e => e.rdo === p.rdo && e.op === 'novo' && !e.enviado)) continue;
+      await marca('rdofoto', p, await post({ acao: 'rdo_foto', id: p.id, rdo: p.rdo, folha: p.folha, origem: p.origem, data_foto: p.data, alertas: p.alertas, imagem: await b64(p.blob) }));
+    }
     for (const x of (await lerTodos(d, 'extras')).filter(x => !x.enviado)) { const { enviado, erro, ...c } = x; await marca('extras', x, await post({ ...c, acao: 'ponto_extra' })); }
     for (const m of (await lerTodos(d, 'retro')).filter(m => !m.enviado)) { const { enviado, erro, ...c } = m; await marca('retro', m, await post({ ...c, acao: 'retro' })); }
     for (const x of (await lerTodos(d, 'pluv')).filter(x => !x.enviado).sort((a, b) => a.criado.localeCompare(b.criado)))
@@ -57,5 +67,6 @@ async function envioFundo() {
       await marca('fotos', f, j);
     }
   } catch (err) { falhou = true; }
+  d.close();
   if (falhou) throw new Error('tentar de novo'); // o Android agenda nova tentativa
 }

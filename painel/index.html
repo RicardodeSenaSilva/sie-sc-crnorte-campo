@@ -11,6 +11,7 @@
 <link rel="icon" href="../icone-192.png">
 <link rel="stylesheet" href="../lib/leaflet.css">
 <link rel="stylesheet" href="painel.css">
+<link rel="stylesheet" href="rdo.css">
 </head>
 <body>
 <header>
@@ -23,6 +24,7 @@
  <a href="#mapa" data-v="mapa">Mapa de execução</a>
  <a href="#relatorios" data-v="relatorios">Relatórios fotográficos</a>
  <a href="#pontos" data-v="pontos">Lista de pontos</a>
+ <a href="#rdo" data-v="rdo" hidden>RDO</a>
  <a href="#retro" data-v="retro" hidden>Retrorrefletividade</a>
  <a href="#pluv" data-v="pluv" hidden>Pluviométrico</a>
  <a href="#esp" data-v="esp" hidden>Controle de Espessura</a>
@@ -73,6 +75,7 @@
  </section>
  <section class="view" id="v-relatorios"><div class="pg"><div class="wrap" id="rel"></div></div></section>
  <section class="view" id="v-pontos"><div class="pg"><div class="wrap" id="lista"></div></div></section>
+ <section class="view" id="v-rdo"><div class="pg"><div class="wrap rdow" id="rdo"></div></div></section>
  <section class="view" id="v-retro"><div class="pg"><div class="wrap" id="retro"></div></div></section>
  <section class="view" id="v-pluv"><div class="pg"><div class="wrap" id="pluv"></div></div></section>
  <section class="view" id="v-esp"><div class="pg"><div class="wrap" id="esp"></div></div></section>
@@ -86,6 +89,8 @@
  <div class="vb"><img id="vis-img" alt=""><p id="vis-msg"></p></div>
 </div>
 <script src="../lib/leaflet.js"></script>
+<script src="../rdo/folha.js"></script>
+<script src="rdo.js"></script>
 <script src="painel.js"></script>
 </body>
 </html>
