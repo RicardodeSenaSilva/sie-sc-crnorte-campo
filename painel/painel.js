@@ -142,7 +142,7 @@ function iniciarFiltros() {
   opt('f-st', 'Todas', Object.entries(ST).map(([k, v]) => [k, v.t]));
   opt('f-enc', 'Todos', uniq(P.map(p => p.enc)).sort().map(v => [v, v]));
 }
-const F = () => ({ med: $('f-med').value, de: $('f-de').value, ate: $('f-ate').value, os: $('f-os').value, serv: $('f-serv').value, rod: $('f-rod').value, st: $('f-st').value, enc: $('f-enc').value, q: $('busca').value.trim().toLowerCase() });
+const F = () => ({ med: $('f-med').value, de: $('f-de').value, ate: $('f-ate').value, os: $('f-os').value, serv: $('f-serv').value, rod: $('f-rod').value, st: $('f-st').value, enc: $('f-enc').value, q: $('busca').value.trim().toLowerCase().replace(/^0*(\d{1,3})[,.](\d{0,3})$/, '$1+$2') });
 function passa(p, f) {
   if (f.os && p.os !== f.os) return false;
   if (f.serv && p.serv !== f.serv) return false;

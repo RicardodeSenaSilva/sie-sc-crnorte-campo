@@ -1,3 +1,11 @@
+// Km escrito de qualquer jeito -> "45+300". O + e a vírgula (ou ponto) separam quilômetro e metros: 045+300 = 45,300.
+// Depois da vírgula, 1 ou 2 algarismos são decimais (45,5 = 45+500). Devolve '' quando há dúvida: 45+5 (5 ou 500 m?) e 300 sozinho (km 300 ou metro 300?).
+window.KM_LE = v => {
+  const s = String(v ?? '').replace(/km|\s/gi, ''); let m;
+  if ((m = /^(\d{1,3})[+,.](\d{3})$/.exec(s)) || (m = /^(\d{1,3})(\d{3})$/.exec(s))) return +m[1] + '+' + m[2];
+  if ((m = /^(\d{1,3})[,.](\d{1,2})$/.exec(s))) return +m[1] + '+' + m[2].padEnd(3, '0');
+  return /^(0?\d{1,2})$/.test(s) ? +s + '+000' : '';
+};
 // Regras que o app e o painel web usam iguais: itens de implantação do contrato e placa diferente da OS da fábrica.
 window.RDO_REGRA = (() => {
 const n = v => Number(String(v ?? '').replace('+', '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0;

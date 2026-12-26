@@ -69,7 +69,7 @@ function falta(k, e) {
     : k === 'disp' ? ['rod', 'ki', 'kf', 'sg', 'lado', 'q']
     : ['rod', 'km', 'lado', 'serv', 'cod', 'tam', ...(e.tam === OUT && !n(e.dm) ? (n(e.la) || n(e.al) ? ['la', 'al'] : ['mdt']) : []), ...(['I', 'S'].includes(e.serv) ? ['poste'] : []), ...(['P8', 'P10', 'PC'].includes(e.poste) ? ['np', 'cp'] : []),
       ...(e.serv === 'S' ? ['tr', ...(e.tr === OUT && !n(e.rd) ? (n(e.rl) || n(e.rh) ? ['rl', 'rh'] : ['mdr']) : [])] : []), ...(temPrf(e) ? ['pr'] : []), ...(impAuto(e) ? ['im'] : []), ...(e.poste === 'BD' ? ['bra'] : []), ...(['R', 'RC'].includes(e.serv) ? ['por'] : [])];
-  r = r.filter(c => !e[c]);
+  r = r.filter(c => !e[c] || (/^(ki|kf|km)$/.test(c) && !window.KM_LE(e[c]))); // km em dúvida conta como campo a completar
   if (k === 'pint' && e.tipo === 'c') { if (!areaP(e) && !r.includes('lg')) r.push('metros'); if ((n(e.be) || n(e.bd)) && !e.cb) r.push('cb'); if ((n(e.es) || n(e.ed)) && !e.ce) r.push('ce'); }
   return r.map(c => NOME[c] || c);
 }
@@ -105,7 +105,7 @@ const resumo = (k, e) => k === 'pint' ? [trT(e), `${e.tipo === 'c' ? 'Contínua'
   : [`${e.cod || '?'} · ${C.nomeRod(e.rod || '?')} km ${e.km || '?'}`, [(SER.find(s => s[0] === e.serv) || [0, '?'])[1], e.poste === '"' ? 'mesma estrutura da linha de cima' : (POS.find(p => p[0] === e.poste) || [0, ''])[1], nomeT(e, 'tam') || '?'].filter(Boolean).join(' · ')];
 const resRdo = D => { const s = KS.filter(k => (D[k] || []).length).map(k => TIT[k]), r = [...new Set(KS.flatMap(k => (D[k] || []).map(e => C.nomeRod(e.rod || ''))))].filter(Boolean); return (s.join(' e ') || 'Sem serviço lançado') + (r.length ? ' · ' + r.slice(0, 3).join(', ') : ''); };
 /* serviço repetido: mesmo dia, rodovia, serviço e km que se cruza */
-const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 'plac') return a.cod === b.cod && a.km === b.km && a.lado === b.lado && !!a.km && a.serv === b.serv;
+const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 'plac') return a.cod === b.cod && (window.KM_LE(a.km) || a.km) === (window.KM_LE(b.km) || b.km) && a.lado === b.lado && !!a.km && a.serv === b.serv;
   const i = Math.max(Math.min(n(a.ki), n(a.kf)), Math.min(n(b.ki), n(b.kf))), f = Math.min(Math.max(n(a.ki), n(a.kf)), Math.max(n(b.ki), n(b.kf))); if (f <= i) return 0;
   return k === 'disp' ? a.sg === b.sg && a.lado === b.lado : a.tipo === b.tipo && (a.tipo === 't' ? a.tl === b.tl && a.cor === b.cor : a.tipo === 'a' ? a.dsc === b.dsc && (a.tx || '') === (b.tx || '') : ['be', 'bd', 'es', 'ed'].some(c => n(a[c]) && n(b[c]))); };
 const repet = () => KS.flatMap(k => T()[k].flatMap((e, i) => { if (e.dok || (S.R.orig && S.R.orig.dados[k].some(o => o.u === e.u))) return [];
@@ -135,7 +135,7 @@ const lb = (t, h, a) => `<div class="lb"><span>${t}${a ? ` <span class="aj">${a}
 const inp = (c, t, ph = '', md = 'decimal', o = 'ed') => `<label><span>${t}</span><input id="i-${c}" data-in="${o}.${c}" inputmode="${md}" maxlength="${c === 'obs' ? 200 : 60}" autocomplete="off" placeholder="${esc(ph)}" value="${esc((o === 'ed' ? S.ed : T())[c] ?? '')}"></label>`;
 const volta = (t, s, p) => `<div class="vol"><button type="button" data-ir="${p}" aria-label="Voltar">‹</button><div><b>${t}</b><span>${s}</span></div></div>`;
 const campoRod = () => lb('Rodovia', `<select id="i-rod" data-in="ed.rod" aria-label="Rodovia"><option value="">Escolha</option>${RODL.map(r => `<option value="${esc(r)}" ${S.ed.rod === r ? 'selected' : ''}>${esc(C.nomeRod(r))}</option>`).join('')}</select>`);
-const trecho = () => campoRod() + `<div class="d2">${inp('ki', 'Km inicial', '10+000', 'numeric')}${inp('kf', 'Km final', '11+000', 'numeric')}</div><div class="d2"><button type="button" class="gpsb" data-gps="ki">Estou no início</button><button type="button" class="gpsb" data-gps="kf">Estou no fim</button></div>`;
+const trecho = () => campoRod() + `<div class="d2">${inp('ki', 'Km inicial', '10+000', 'decimal')}${inp('kf', 'Km final', '11+000', 'decimal')}</div><div class="d2"><button type="button" class="gpsb" data-gps="ki">Estou no início</button><button type="button" class="gpsb" data-gps="kf">Estou no fim</button></div>`;
 const campoOS = (t, l = []) => `<label><span>${t} <span class="aj">${S.ed.it ? 'preenchido pela placa' : 'se tiver'}</span></span><input id="i-os" data-in="ed.os" maxlength="30" autocomplete="off" placeholder="Deixe em branco se não souber" value="${esc(S.ed.os || '')}"></label>` + (l.length ? chips('os', l) : '') + '<p class="sub">Pedido direto da fiscalização não tem OS. Pode deixar em branco: o RDO segue e entra na medição.</p>';
 const G = { foto: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>', pre: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 9h6M9 13h6M9 17h3"/></svg>', man: '<svg viewBox="0 0 24 24"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/></svg>' };
 /* escolha da placa pela figura */
@@ -150,7 +150,7 @@ function fita() {
 const escolhida = () => { const e = S.ed, f = daFab(e); return f ? `OS ${esc(f.os)}, item ${esc(f.it)}` : esc(PLACAS[e.cod] || ''); };
 function daOs() {
   const e = S.ed, f = daFab(e); if (!f) { const i = e.cod ? FAB.findIndex(x => x.cod === e.cod && restam(x) > 0) : -1; return i < 0 ? '' : `<button type="button" class="bt" data-fab="${i}">Está na OS ${esc(FAB[i].os)}: usar medida e poste</button>`; }
-  return (f.img ? `<div class="gran"><img src="${esc(f.img)}" alt="${esc(f.cod)}"></div>` : '') + ((f.loc || []).length ? lb('Local previsto na OS', `<div class="ch">${f.loc.map((l, i) => `<button type="button" data-loc="${i}" class="${e.rod === l[0] && e.km === l[1] && e.lado === l[2] ? 's' : ''}">km ${esc(l[1])} ${esc(l[2])}<small>${esc(l[0])}</small></button>`).join('')}</div>`, 'toque se foi colocada ali') : '');
+  return (f.img ? `<div class="gran"><img src="${esc(f.img)}" alt="${esc(f.cod)}"></div>` : '') + ((f.loc || []).length ? lb('Local previsto na OS', `<div class="ch">${f.loc.map((l, i) => `<button type="button" data-loc="${i}" class="${e.rod === l[0] && e.km === (window.KM_LE(l[1]) || l[1]) && e.lado === l[2] ? 's' : ''}">km ${esc(l[1])} ${esc(l[2])}<small>${esc(l[0])}</small></button>`).join('')}</div>`, 'toque se foi colocada ali') : '');
 }
 const conta = c => { const e = S.ed, d = LIV[c][2], x = areaT(e, c), f = n(e[d]) ? 'placa redonda' : forma(e.cod)[1]; return (x ? `Área: <b>${dec(x, 4)} m²</b>, calculada` : 'A área sai sozinha.') + (f && x ? ` (${f})` : '') + (x && !n(e[d]) && redonda(e.cod) ? `<br><span class="fal">A ${esc(e.cod)} é redonda. Se não estiver em chapa retangular, use o diâmetro.</span>` : ''); };
 const medida = (c, t) => { const e = S.ed, [a, b, d] = LIV[c], x = areaT(e, c); return lb(t, chips(c, [...Object.keys(AR), [OUT, 'Outra Área']]), x && e[c] !== OUT ? dec(x, 4) + ' m²' : '') + (e[c] === OUT ? `<div class="lxa">${inp(a, 'L, largura (m)', '2,50')}<b>X</b>${inp(b, 'H, altura (m)', '1,20')}</div><div class="lxa dia"><span>ou, se for redonda</span><b>D =</b>${inp(d, 'D, diâmetro (m)', '0,80')}</div><p class="sub" id="ca-${c}">${conta(c)}</p>` : ''); };
@@ -261,7 +261,7 @@ ${campoOS('Nº da OS')}<div class="tot"><span>Total calculado</span><b id="c-tot
 eddisp() { const u = unD(S.ed); return `<div class="card f">${lb('Serviço', chips('sg', DIS.map(d => [d[0], d[0], d[1]])))}${trecho()}${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo'], ['EIXO', 'Eixo']]))}${/^(TB|TM|TC|LED)$/.test(S.ed.sg || '') ? lb('Cor do refletivo', chips('cor', ['Branca', 'Amarela', 'Branca/vermelha', 'Amarela/amarela'])) : ''}${inp('q', `Quantidade (${u === 'm' ? 'metros' : 'unidades'})`)}<div id="c-al"></div>${campoOS('Nº da OS')}${inp('obs', 'Observação', '', 'text')}</div>`; },
 edplac() {
   const e = S.ed; ajPlaca(e); const nova = ['I', 'S'].includes(e.serv), mes = e.poste === '"', oss = [...new Set(FAB.map(f => f.os))], f = daFab(e);
-  return `<div class="card f">${mes ? '<div class="av vd m0">Mais uma placa na <b>mesma estrutura</b> da linha de cima. Não conta outra estrutura.</div>' : ''}${campoRod()}<div class="d2">${inp('km', 'Km', '12+300', 'numeric')}<button type="button" class="gpsb" data-gps="km" style="align-self:end">Estou na placa</button></div>${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo']]))}
+  return `<div class="card f">${mes ? '<div class="av vd m0">Mais uma placa na <b>mesma estrutura</b> da linha de cima. Não conta outra estrutura.</div>' : ''}${campoRod()}<div class="d2">${inp('km', 'Km', '12+300', 'decimal')}<button type="button" class="gpsb" data-gps="km" style="align-self:end">Estou na placa</button></div>${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo']]))}
 ${lb('Serviço', chips('serv', SER))}
 ${lb('Placa', `<div class="ch seg3">${[['R', 'Regulamentação'], ['A', 'Advertência'], ['F', 'OS Fábrica']].map(x => `<button type="button" data-pc="${x[0]}" class="${S.pc === x[0] ? 's' : ''}" aria-pressed="${S.pc === x[0]}">${x[1]}</button>`).join('')}</div>${fita()}`, 'deslize para o lado e toque na figura')}
 <label><span>Placa escolhida <span class="aj" id="c-pl">${escolhida()}</span></span><input id="i-cod" data-in="ed.cod" maxlength="60" autocomplete="off" placeholder="Toque na figura ou digite: R-19, curva…" value="${esc(e.cod || '')}"></label>${daOs()}${/^R-1[4-9]$/.test(e.cod || '') ? inp('vl', 'Número escrito na placa', e.cod === 'R-19' ? '60' : '') : ''}
@@ -330,6 +330,11 @@ async function ir(t) {
   if (t !== 'folha') S.fl = 0;
   S.t = t; des(1);
 }
+// Só algarismos: o app põe o + sozinho. Quem digita a vírgula, o ponto ou o + separa por conta própria.
+const maskKm = (t, tecla) => {
+  if (/^[+,.]$/.test(tecla || '') || /[,.]/.test(t.value)) t.dataset.sep = '1'; if (!/[+,.]/.test(t.value)) t.dataset.sep = '';
+  if (!t.dataset.sep) return mask(t.value); const [a, ...r] = t.value.replace(/[^\d+,.]/g, '').split(/[+,.]/), s = /[+,.]/.exec(t.value)[0]; return a.slice(0, 3) + s + r.join('').slice(0, 3);
+};
 const mask = v => { const d = v.replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, -3) + '+' + d.slice(-3) : d; };
 function guarda(outra) {
   const k = S.k, l = T()[k], e = { ...S.ed }; if (!e.u) e.u = cod();
@@ -451,7 +456,7 @@ async function clique(ev) {
   if (d.pc) { S.pc = d.pc; S.fx = 0; if (d.pc !== 'F' && !S.ed.it && !PLACAS[S.ed.cod]) S.ed.cod = ''; return des(); }
   if (d.pl) { const q = S.ed; if (q.it) q.it = q.pel = q.os = q.tam = q.la = q.al = q.dm = q.pf = ''; q.vl = ''; q.cod = q.cod === d.pl ? '' : d.pl; return des(); }
   if (d.fab) { const f = FAB[d.fab], q = S.ed, m = tamF(f); Object.assign(q, { vl: '', cod: f.cod, os: f.os, it: String(f.it), pf: '', pel: f.pel || '' }, AR[m] ? { tam: m, la: '', al: '', dm: '' } : /^D=/.test(m) ? { tam: OUT, la: '', al: '', dm: dec(f.w) } : { tam: OUT, la: dec(f.w), al: dec(f.h), dm: '' }); if (f.serv) q.serv = f.serv; if (q.poste !== '"') Object.assign(q, { poste: f.po || '', cp: f.cp || '', pf: f.pf || '', np: '' }); des(); return C.aviso(`Preenchido pela OS ${f.os}: medida ${medF(f)}${f.pel ? ', película ' + nPel(f.pel) : ''}${f.cp ? ` e poste de ${f.cp} m` : ''}.`); }
-  if (d.loc) { [S.ed.rod, S.ed.km, S.ed.lado] = daFab(S.ed).loc[d.loc]; return des(); }
+  if (d.loc) { [S.ed.rod, S.ed.km, S.ed.lado] = daFab(S.ed).loc[d.loc]; S.ed.km = window.KM_LE(S.ed.km) || S.ed.km; return des(); }
   if (d.gps) { const e = S.ed; b.disabled = true; b.textContent = 'Lendo o GPS…'; const g = await C.gps(), k = g && await C.kmDe(g.lat, g.lon); if (S.ed !== e) return; if (k) { if (e.rod && e.rod !== k.rod) C.aviso(`Rodovia trocada para ${C.nomeRod(k.rod)}, pelo GPS.`, 5000); else C.aviso(`${C.nomeRod(k.rod)} km ${k.km}, pelo GPS (precisão de ${g.acc} m).`); e.rod = k.rod; e[d.gps] = k.km; } else C.aviso(g ? 'Você está longe das rodovias da CRNOR. Digite o km.' : 'Não consegui ler o GPS. Digite o km.'); return des(); }
   if (d.eq) { const q = T().eq, i = q.indexOf(d.eq); i < 0 ? q.push(d.eq) : q.splice(i, 1); return des(); }
   if (d.man) { await guardar(1); await ir('man'); const p = $('#pg' + d.man); if (p) p.scrollIntoView(); return; }
@@ -462,7 +467,7 @@ function digitou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
   if (t.id === 'i-busca') { S.bn = t.value; document.querySelectorAll('[data-eq]').forEach(b => { b.hidden = !achaN(b.dataset.eq); }); return; }
   if (d.in) {
-    const [o, c] = d.in.split('.'); if (o === 'ed' && /^(ki|kf|km)$/.test(c)) t.value = mask(t.value); (o === 'ed' ? S.ed : T())[c] = t.value;
+    const [o, c] = d.in.split('.'); if (o === 'ed' && /^(ki|kf|km)$/.test(c)) t.value = maskKm(t, ev.data); (o === 'ed' ? S.ed : T())[c] = o === 'ed' && /^(ki|kf|km)$/.test(c) ? window.KM_LE(t.value) || t.value : t.value;
     if (S.t === 'ed:plac' && c === 'os') { if (S.ed.it) { S.ed.it = ''; des(); const i = $('#i-os'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } document.querySelectorAll('[data-ch="ed.os"]').forEach(b => { const v = b.dataset.v === S.ed.os; b.classList.toggle('s', v); b.setAttribute('aria-pressed', v); }); }
     if (S.t === 'ed:plac' && o === 'ed') { const e = S.ed; if (c === 'cod') { e.it = e.vl = ''; if (/^[ra]-?\d/i.test(t.value) || S.pc === 'F') S.pc = catP(t.value) === 'F' ? 'R' : catP(t.value); S.fx = 0; $('#fita').outerHTML = fita(); $('#c-pl').textContent = PLACAS[e.cod] || ''; document.querySelectorAll('[data-pc]').forEach(b => b.classList.toggle('s', b.dataset.pc === S.pc)); }
       for (const m in LIV) { const [a, b, q] = LIV[m]; if ($('#ca-' + m)) { const z = c === q && t.value ? [a, b] : (c === a || c === b) && t.value ? [q] : []; z.forEach(x => { e[x] = ''; $('#i-' + x).value = ''; }); $('#ca-' + m).innerHTML = conta(m); } } }
@@ -473,6 +478,7 @@ function digitou(ev) {
 function mudou(ev) {
   if (C.aba() !== 'rdo') return; const t = ev.target, d = t.dataset;
   if ('dt' in d) { S.R.d = t.value; S.od = 1; return des(); } if ('pg' in d) { const p = $('#pg' + t.value); return p ? p.scrollIntoView() : C.aviso('Essa página ainda não baixou.'); }
+  if (/^ed\.(ki|kf|km)$/.test(d.in || '') && t.value) { const k = window.KM_LE(t.value); if (k) { t.value = k; t.dataset.sep = ''; } else C.aviso(/[+]/.test(t.value) ? 'Escreva os metros com 3 números: 45+005 ou 45+500.' : 'Escreva o km e os metros: 45+300 ou 45,300.', 6000); }
   const m = /^ed\.(cp|la|al|dm|rl|rh|rd)$/.exec(d.in || ''); if (m) S.ed[m[1]] = t.value = dec(t.value);
   if (d.in === 'ed.cod') { const k = Object.keys(PLACAS).find(x => nu(x) === nu(S.ed.cod)); if (k) S.ed.cod = k; }
   if (/^ed\.(be|bd|es|ed|cod|cp|la|al|dm|rl|rh|rd)$/.test(d.in || '')) { const e = S.ed; setTimeout(() => { if (S.ed !== e || C.aba() !== 'rdo') return; const a = document.activeElement && document.activeElement.id; des(); if (a && $('#' + a)) $('#' + a).focus(); }, 120); }
