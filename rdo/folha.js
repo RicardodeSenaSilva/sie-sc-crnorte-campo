@@ -1,0 +1,16 @@
+// Folha pronta do RDO, com as mesmas colunas da folha de papel. Usada pelo app e pelo painel web.
+window.RDO_FOLHA = (r, nomeRod) => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const n = v => Number(String(v ?? '').replace('+', '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0, br = (v, d = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const CIC = { '1X1': 1, '2X2': 2, '2X4': 2, '4X4': 4, '4X12': 4 }, UM = { DF: 'm', AN: 'm', RDF: 'm' }, CH = { N: 'Não houve', M: 'Manhã', T: 'Tarde', D: 'Dia todo' }, TIN = ['Tinta branca (balde)', 'Tinta amarela (balde)', 'Microesfera (saco)', 'Solvente (L)', 'Termoplástico (saco)', 'Plástico a frio (balde)'];
+  const area = e => e.tipo === 'c' ? n(e.lg) * (n(e.be) + n(e.bd) + n(e.es) + 2 * n(e.ed)) : e.tipo === 't' ? n(e.lg) * (e.un === 'm' ? n(e.q) : n(e.q) * (CIC[e.tt] || 0)) : n(e.m2);
+  const med = (e, t, a, b, d) => e[t] !== 'OUTRA' ? e[t] || '' : n(e[d]) ? 'D=' + e[d] : e[a] && e[b] ? `${e[a]}x${e[b]}` : '';
+  const desc = e => e.dsc ? (e.tx ? (e.dsc === 'Outro' ? '' : e.dsc + ': ') + e.tx : e.dsc) : [e.cb && 'Bordo ' + e.cb, e.ce && 'Eixo ' + e.ce].filter(Boolean).join(', ');
+  const tb = (t, h, l) => l.length ? `<div class="sec">${t}</div><div class="rolo" tabindex="0"><table><thead><tr>${h.split('|').map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${l.map(x => `<tr>${x.map(c => `<td>${esc(c || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  const mat = Object.entries(r.mat || {}).filter(([, m]) => m.some(Boolean));
+  return (tb('Pintura', 'RODOVIA|KM INI|KM FIM|MAT.|LARG.|BORDO E|BORDO D|EIXO S.|EIXO D.|TRAC.|LOCAL|COR|Nº FAIXAS|METROS|ÁREA m²|DESCRIÇÃO|OS|TOTAL m²', (r.pint || []).map(e => [nomeRod(e.rod || ''), e.ki, e.kf, e.mat, e.lg, e.be, e.bd, e.es, e.ed, e.tt, e.tl, e.cor, e.tipo === 't' && e.un !== 'm' ? e.q : '', e.tipo === 't' && e.un === 'm' ? e.q : '', e.m2, desc(e), e.os, br(area(e))]))
+    + tb('Tachas e Defensas', 'RODOVIA|KM INI|KM FIM|LADO|SERVIÇO|COR|QUANT.|UNID.|OBS.', (r.disp || []).map(e => [nomeRod(e.rod || ''), e.ki, e.kf, e.lado, e.sg, e.cor, e.q, UM[e.sg] || 'un', [e.os && 'OS ' + e.os, e.obs].filter(Boolean).join(' · ')]))
+    + tb('Placas', 'RODOVIA|KM|LADO|Nº OS FÁBRICA|QUANT.|CÓDIGO|TAMANHO|POSTE (sigla e perfil)|Nº POSTES|COMPR.|SERV.|OBS.', (r.plac || []).map(e => [nomeRod(e.rod || ''), e.km, e.lado, e.it ? e.os + '/' + e.it : e.os, '1', e.cod + (e.vl ? ` (${e.vl})` : ''), med(e, 'tam', 'la', 'al', 'dm'), e.poste === 'PC' && e.pr || e.poste, e.np, e.cp, e.serv, [e.tr && 'Retirada: ' + med(e, 'tr', 'rl', 'rh', 'rd'), e.im && 'IMPL. ' + e.im, e.pel && 'PELÍC. ' + e.pel, e.bra, e.por === 'Sim' && 'EM PÓRTICO', e.obs].filter(Boolean).join(' · ')])) || '<p class="vazio">Nenhum serviço lançado.</p>')
+    + tb('Material', 'MATERIAL|TINHA|RECEBEU|GASTOU|SALDO', mat.map(([i, m]) => [TIN[i], m[2], m[0], m[1], String(Math.round((n(m[2]) + n(m[0]) - n(m[1])) * 100) / 100).replace('.', ',')]))
+    + tb('Dia', 'CARRO APOIO|MÁQUINA|EQUIPE|HORÁRIO|CHUVA OU PARADA|MOTIVO|OBSERVAÇÕES', [[r.carro, r.maq, (r.eq || []).join(', '), (r.h || []).filter(Boolean).join(' · '), CH[r.ch] || 'não informado', r.mot, r.obs]]);
+};

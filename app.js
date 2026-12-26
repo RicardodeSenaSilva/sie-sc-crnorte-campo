@@ -15,7 +15,7 @@ const DEMO = /[?&]demo\b/.test(location.search); // modo demonstração só se p
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '20 (26/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '21 (26/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -34,7 +34,7 @@ function slotsDe(layout) {
 let db;
 function abrirDB() {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open('campo-ct071', 5);
+    const r = indexedDB.open('campo-ct071', 6);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('fotos')) { const f = d.createObjectStore('fotos', { keyPath: 'id' }); f.createIndex('ponto', 'ponto'); }
@@ -44,8 +44,13 @@ function abrirDB() {
       if (!d.objectStoreNames.contains('cfg')) d.createObjectStore('cfg', { keyPath: 'k' }); // endereço e token para o envio em segundo plano
       if (!d.objectStoreNames.contains('pluv')) d.createObjectStore('pluv', { keyPath: 'id' }); // marcações do pluviométrico (v17)
       if (!d.objectStoreNames.contains('esp')) d.createObjectStore('esp', { keyPath: 'id' }); // medições de espessura com foto (v17)
+      if (!d.objectStoreNames.contains('rdo')) d.createObjectStore('rdo', { keyPath: 'id' }); // RDO: rascunhos, emitidos e retificações em andamento (v21)
+      if (!d.objectStoreNames.contains('rdoev')) d.createObjectStore('rdoev', { keyPath: 'id' }); // RDO: fila de envio (emitir, retificar, zerar, confirmar)
+      if (!d.objectStoreNames.contains('rdofoto')) d.createObjectStore('rdofoto', { keyPath: 'id' }); // RDO: fotos da folha de papel
+      if (!d.objectStoreNames.contains('manual')) d.createObjectStore('manual', { keyPath: 'k' }); // páginas do manual do RDO, para abrir sem sinal
     };
-    r.onsuccess = () => { db = r.result; ok(); };
+    r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); ok(); }; // fecha para não travar a atualização de uma versão futura
+    r.onblocked = () => aviso('Feche as outras janelas do app para terminar a atualização. Nada foi apagado.', 15000);
     r.onerror = () => erro(r.error);
   });
 }
@@ -86,7 +91,7 @@ function miniEquipe(arq) {
   return '';
 }
 // Ver a foto inteira: a do celular sai do próprio aparelho; a da equipe vem do servidor (original)
-function verFoto(titulo, url, arq) {
+function verFoto(titulo, url, arq, acao = 'miniatura') {
   const v = $('#visor'), im = $('#vis-img'), msg = $('#vis-msg');
   v.hidden = false; $('#vis-t').textContent = titulo; msg.textContent = ''; im.removeAttribute('src');
   if (url) { im.src = url; }
@@ -94,7 +99,7 @@ function verFoto(titulo, url, arq) {
   if (!CFG.API_URL || !USU || !navigator.onLine) { msg.textContent = url ? '' : 'Sem internet: a foto aparece quando o sinal voltar.'; return; }
   if (!url) msg.textContent = 'Baixando a foto…';
   const pedido = verFoto.n = (verFoto.n || 0) + 1;
-  fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'miniatura', token: USU.token, arq, grande: 1 }) })
+  fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, token: USU.token, arq, grande: 1 }) })
     .then(r => r.json()).then(j => { if (pedido !== verFoto.n || v.hidden) return; if (!j.ok) { msg.textContent = url ? '' : 'Não foi possível abrir a foto agora.'; return; } im.src = `data:${j.tipo};base64,${j.b64}`; msg.textContent = ''; })
     .catch(() => { if (pedido === verFoto.n && !url) msg.textContent = 'Não foi possível abrir a foto agora.'; });
 }
@@ -108,7 +113,7 @@ function situacao(pid, layout) {
   const temA = fs.some(f => f.slot[0] === 'A') || eq.some(k => k[0] === 'A'), temD = fs.some(f => f.slot[0] === 'D') || eq.some(k => k[0] === 'D');
   return temA && temD ? 'ok' : temA ? 'antes' : 'sem';
 }
-async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); PLUV = await todos('pluv'); ESP = await todos('esp'); contarFila(); }
+async function recarregar() { FOTOS = await todos('fotos'); REG = Object.fromEntries((await todos('reg')).map(r => [r.ponto, r])); MED = await todos('retro'); EXTRAS = await todos('extras'); PLUV = await todos('pluv'); ESP = await todos('esp'); await RDO.recarregar(); contarFila(); }
 
 // ---------- utilidades ----------
 function aviso(txt, ms = 4000) { const a = $('#aviso'); a.textContent = txt; a.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => a.hidden = true, ms); }
@@ -138,7 +143,8 @@ function rede() {
   b.textContent = on ? 'Com sinal' : 'Sem sinal'; b.classList.toggle('off', !on);
 }
 function contarFila() {
-  const pend = [...FOTOS.filter(f => !f.enviado).map(f => f.data), ...MED.filter(m => !m.enviado).map(m => m.data), ...EXTRAS.filter(x => !x.enviado).map(x => x.criado), ...PLUV.filter(x => !x.enviado).map(x => x.criado), ...ESP.filter(x => !x.enviado).map(x => x.criado)];
+  const fr = RDO.fila();
+  const pend = [...FOTOS.filter(f => !f.enviado).map(f => f.data), ...MED.filter(m => !m.enviado).map(m => m.data), ...EXTRAS.filter(x => !x.enviado).map(x => x.criado), ...PLUV.filter(x => !x.enviado).map(x => x.criado), ...ESP.filter(x => !x.enviado).map(x => x.criado), ...fr.ev.map(e => e.criado), ...fr.ft.map(f => f.data)];
   const n = pend.length, i = $('#fila');
   i.hidden = !n; i.textContent = n;
   // aviso forte: algo esperando envio há mais de 2 horas
@@ -153,9 +159,9 @@ function guardarCfgEnvio() { if (db && USU && CFG.API_URL) salvar('cfg', { k: 'e
 let ultimaAtualizacao = 0;
 async function atualizarPontos() { // OS novas (lista completa) no máximo a cada 5 min; fotos e pontos da equipe a cada 30 s
   if (!USU || !CFG.API_URL || !navigator.onLine) return;
-  if (Date.now() - ultimaAtualizacao > 300000 && (tem('campo') || tem('retro'))) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); if (!(tem('pluv') || tem('esp'))) return; }
+  if (Date.now() - ultimaAtualizacao > 300000 && (tem('campo') || tem('retro'))) { ultimaAtualizacao = Date.now(); const ok = (!tem('campo') || await carregarPontos()) && await carregarRetro(); if (ok) redesenharEquipe(); if (!(tem('pluv') || tem('esp') || tem('rdo'))) return; }
   try {
-    const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token }) });
+    const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'feitos', token: USU.token, rdo_h: RDO.hash() }) });
     const j = await r.json();
     if (j.erro === 'sessao') return sessaoVencida();
     if (!j.ok) return;
@@ -163,6 +169,7 @@ async function atualizarPontos() { // OS novas (lista completa) no máximo a cad
     if (Array.isArray(j.perfis) && j.perfis.length && JSON.stringify(j.perfis) !== JSON.stringify(USU.perfis)) { // seção liberada/retirada na planilha de Permissões
       USU.perfis = j.perfis; try { localStorage.setItem('usu', JSON.stringify(USU)); } catch (e) {} if (ajustarAbas()) return desenhar();
     }
+    if (j.rdo && await RDO.chegou(j.rdo) && aba === 'rdo') mudou = true; // só os RDOs desta pessoa (o servidor separa)
     if (guardarEQ(j) && (aba === 'pluv' || aba === 'esp')) mudou = true;
     if (DADOS && j.feitos) {
       const antes = JSON.stringify([DADOS.feitos, DADOS.extras]);
@@ -176,6 +183,7 @@ async function atualizarPontos() { // OS novas (lista completa) no máximo a cad
 function redesenharEquipe() { // não redesenha a tela de quem está tirando foto ou digitando
   if (novoPonto || folhaAberta) return;
   if (aba === 'pluv') return desenhar();
+  if (aba === 'rdo') { if (RDO.naHome()) desenhar(); return; } // não mexe em RDO sendo preenchido
   if (aba === 'esp') { if (!espNova) desenhar(); return; }
   if (aba === 'retro') { if (!estAberta) desenhar(); return; } // na estação aberta não redesenha: pode ter leitura sendo digitada
   if (aba === 'pontos' && !pontoAberto) return desenhar();
@@ -185,13 +193,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => { if (document.visibilityState === 'visible') atualizarPontos(); }, 120000); // com o app aberto, busca as fotos da equipe a cada 2 min (pedido do Ricardo)
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'enviar') enviar(); });
 let enviando = false;
-async function enviar() {
+async function enviar(forca) {
   if (enviando || !navigator.onLine || !USU) return;
   const fila = FOTOS.filter(f => !f.enviado), filaR = MED.filter(m => !m.enviado), filaX = EXTRAS.filter(x => !x.enviado);
-  const filaP = PLUV.filter(x => !x.enviado).sort((a, b) => a.criado.localeCompare(b.criado)), filaE = ESP.filter(x => !x.enviado);
-  if (!fila.length && !filaR.length && !filaX.length && !filaP.length && !filaE.length) return;
+  const filaP = PLUV.filter(x => !x.enviado).sort((a, b) => a.criado.localeCompare(b.criado)), filaE = ESP.filter(x => !x.enviado), fr = RDO.fila(), filaD = fr.ev.length + fr.ft.length;
+  if (!fila.length && !filaR.length && !filaX.length && !filaP.length && !filaE.length && !filaD) return;
   if (!CFG.API_URL) { if (aba === 'envios') desenhar(); return; } // modo demonstração: fica no celular
   enviando = true;
+  if (filaD && await RDO.enviar(forca === true) === 'sessao') { sessaoVencida(); enviando = false; return; }
   for (const x of filaX) { // pontos adicionais: o escritório fica sabendo do ponto mesmo antes das fotos
     try {
       const { enviado, erro, ...corpo } = x;
@@ -256,7 +265,7 @@ async function enviar() {
     await salvar('fotos', f);
     if (!navigator.onLine) break;
   }
-  enviando = false; await recarregar(); if (aba === 'envios' || (aba === 'retro' && !estAberta) || (aba === 'esp' && !espNova) || (aba === 'pluv' && !folhaAberta)) desenhar();
+  enviando = false; await recarregar(); if (filaD) atualizarPontos(); if (aba === 'envios' || (aba === 'rdo' && RDO.naHome()) || (aba === 'retro' && !estAberta) || (aba === 'esp' && !espNova) || (aba === 'pluv' && !folhaAberta)) desenhar();
 }
 addEventListener('online', () => { rede(); aviso('Sinal de volta. Enviando as fotos guardadas.'); enviar(); setTimeout(atualizarPontos, 3000); });
 addEventListener('offline', () => { rede(); aviso('Sem sinal. As fotos ficam guardadas no celular.'); });
@@ -282,6 +291,7 @@ async function lerExif(arq) {
 }
 async function recebeu(e) {
   const arq = e.target.files[0]; if (!arq || !alvo) return;
+  if (alvo.rdo) { const cb = alvo.rdo; alvo = null; return cb(arq); }
   if (alvo.retro) return recebeuRetro(arq, e);
   if (alvo.esp) return recebeuEsp(arq, e);
   const { p, slot, origem } = alvo; alvo = null;
@@ -329,7 +339,7 @@ function telaLogin() {
   $('#flog').onsubmit = async e => {
     e.preventDefault();
     const nome = $('#l-nome').value.trim(), codigo = $('#l-cod').value.trim(), bt = e.submitter;
-    if (!CFG.API_URL) { USU = { nome, token: '', expira: Date.now() + 30 * 864e5, perfis: ['campo', 'retro', 'pluv', 'esp'] }; } // demonstração: vê tudo
+    if (!CFG.API_URL) { USU = { nome, token: '', expira: Date.now() + 30 * 864e5, perfis: ['campo', 'retro', 'pluv', 'esp', 'rdo'] }; } // demonstração: vê tudo
     else {
       if (!navigator.onLine) { aviso('Para entrar pela primeira vez o celular precisa de sinal. Depois funciona sem.'); return; }
       bt.disabled = true; bt.textContent = 'Conferindo…';
@@ -344,8 +354,15 @@ function telaLogin() {
     iniciar();
   };
 }
+// Pontos ficam dentro da aba Mapa (v21): "+ Novo ponto" em cima e a escolha Mapa ou Lista, que o celular lembra
+let visao = ''; try { visao = localStorage.getItem('mapa_modo') || ''; } catch (e) {}
+const barraMapa = () => `<div class="barra"><button class="bt pri" id="b-novo" type="button">+ Novo ponto</button><div class="seg2" role="group" aria-label="Como ver os pontos">${[['mapa', 'Mapa'], ['pontos', 'Lista']].map(x => `<button type="button" data-vis="${x[0]}" aria-pressed="${aba === x[0]}">${x[1]}</button>`).join('')}</div></div>`;
+function ligarBarra(novo) {
+  $('#b-novo').onclick = () => { novoPonto = novo(); aba = 'pontos'; marcarAba(); desenhar(); };
+  tela.querySelectorAll('[data-vis]').forEach(b => b.onclick = () => { aba = visao = b.dataset.vis; try { localStorage.setItem('mapa_modo', visao); } catch (e) {} marcarAba(); desenhar(); });
+}
 function telaPontos() {
-  let h = `<div class="novo"><button class="bt pri" id="b-novo" type="button">+ Novo ponto</button><small>Serviço pedido pela fiscalização ou fora da OS</small></div>`;
+  visao = 'pontos'; let h = barraMapa();
   const XT = todosExtras();
   if (XT.length) {
     const ab = abertos.has('XTR'), pts = XT.map(pontoExtra), sts = pts.map(p => situacao(p.id));
@@ -375,7 +392,7 @@ function telaPontos() {
     b.parentElement.classList.toggle('open'); b.setAttribute('aria-expanded', abertos.has(id));
   });
   tela.querySelectorAll('.pt').forEach(b => b.onclick = () => abrirPonto(b.dataset.p));
-  $('#b-novo').onclick = () => { novoPonto = {}; desenhar(); };
+  ligarBarra(() => ({}));
 }
 let pontoAberto = null;
 function abrirPonto(pid) { pontoAberto = pid; desenhar(); tela.scrollTop = 0; }
@@ -402,7 +419,7 @@ function telaPonto() {
    <h3 class="h3">Carimbo do relatório</h3>
    <dl class="card carimbo">${[['Local', p.it.rod], ['KM', p.km], ['Serviço', p.extra ? p.it.serv : 'Implantação'], ['Material', p.it.mat], ['Coordenadas', coord(p.lat) + ' / ' + coord(p.lon)], ['Encarregado', USU.nome], ['OS', p.os.id], ['Trecho', p.tr]].concat(p.extra ? [['Descrição', p.extra.desc], ['Pedido por', p.extra.solicitante || '—']] : []).map(r => `<div><dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>
    ${p.extra && !p.extra.enviado && !FOTOS.some(f => f.ponto === p.id && f.enviado) ? '<div class="pad"><button class="bt" id="x-del" type="button">Excluir este ponto adicional</button></div>' : ''}`;
-  $('#volta').onclick = () => { urls.forEach(URL.revokeObjectURL); pontoAberto = null; desenhar(); };
+  $('#volta').onclick = () => { urls.forEach(URL.revokeObjectURL); pontoAberto = null; aba = visao || 'pontos'; desenhar(); };
   tela.querySelectorAll('.bts button').forEach(b => b.onclick = () => escolher(p.id, b.dataset.s, b.dataset.o));
   tela.querySelectorAll('.slot .ft.tem').forEach(d => d.onclick = () => { const a = d.dataset.a; verFoto(`${p.it.rod} km ${p.km} · ${d.dataset.r}`, d.dataset.u || (a && MINI.get(a)) || '', a); });
   if ($('#x-del')) $('#x-del').onclick = async () => {
@@ -429,7 +446,8 @@ function cartaoMapa(m, titulo, sub, cor, abrir, lat, lon, txtAbrir) {
 }
 let mapa = null;
 function telaMapa() {
-  tela.innerHTML = '<div class="mw"><div id="mapa" class="mapa"></div><div class="leg">' + Object.values(ST).map(s => `<div><i class="dot" style="background:${s.c}"></i>${s.t}</div>`).join('') + '<div><i class="dot" style="background:#1A73E8"></i>Você (ao vivo)</div></div></div>';
+  visao = 'mapa';
+  tela.innerHTML = barraMapa() + '<div class="mw"><div id="mapa" class="mapa"></div><div class="leg">' + Object.values(ST).map(s => `<div><i class="dot" style="background:${s.c}"></i>${s.t}</div>`).join('') + '<div><i class="dot" style="background:#1A73E8"></i>Você (ao vivo)</div></div></div>';
   mapa = L.map('mapa', { preferCanvas: true });
   if (navigator.onLine) L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens Esri' }).addTo(mapa);
   fetch('dados/rodovias.json').then(r => r.json()).then(rs => rs.forEach(t => L.polyline(t.g, { color: '#3C3C3C', weight: 3, opacity: .8 }).addTo(mapa))).catch(() => {});
@@ -442,10 +460,7 @@ function telaMapa() {
     .bindTooltip(esc(`${p.it.serv} · km ${p.km}`)).on('click', ev => { L.DomEvent.stop(ev); cartaoMapa(mapa, `${p.it.rod} km ${p.km}`, `Ponto adicional · ${p.it.serv} · ${ST[situacao(p.id)].t}`, ST[situacao(p.id)].c, () => { aba = 'pontos'; marcarAba(); abrirPonto(p.id); }, p.lat, p.lon); })));
   if (grupo.length) mapa.fitBounds(L.featureGroup(grupo).getBounds(), { padding: [30, 30], animate: false }); else mapa.setView([-26.3, -49.2], 9);
   camadaKm(mapa);
-  const bn = L.control({ position: 'bottomright' });
-  bn.onAdd = () => { const b = L.DomUtil.create('button', 'bt pri bnovo'); b.type = 'button'; b.textContent = '+ Novo ponto';
-    L.DomEvent.on(b, 'click', ev => { L.DomEvent.stop(ev); const c = mapa.getCenter(); novoPonto = { lat: c.lat, lon: c.lng, doMapa: true }; aba = 'pontos'; marcarAba(); desenhar(); }); return b; };
-  bn.addTo(mapa);
+  ligarBarra(() => { const c = mapa.getCenter(); return { lat: c.lat, lon: c.lng, doMapa: true }; });
   seguirPosicao();
 }
 // ---------- estaqueamento de km (planilha de trechos manda; KMZ só desenha o eixo) ----------
@@ -529,7 +544,7 @@ function telaNovo() {
       <label>Quem pediu<input id="n-sol" maxlength="80" placeholder="Nome do fiscal ou setor"></label>
       <button class="bt pri" id="n-ok" type="button">Criar ponto e tirar o ANTES</button>
     </div>`;
-  $('#volta').onclick = () => { novoPonto = null; desenhar(); };
+  $('#volta').onclick = () => { novoPonto = null; aba = visao || 'pontos'; desenhar(); };
   mapa = L.map('mapa-n', { preferCanvas: true });
   if (navigator.onLine) L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens Esri' }).addTo(mapa);
   const mk = L.marker([np.lat || -26.3, np.lon || -49.2], { draggable: true }).addTo(mapa);
@@ -565,11 +580,12 @@ function telaEnvios() {
   const n = fs.filter(f => !f.enviado).length;
   const urls = [];
   tela.innerHTML = `<div class="pad"><h2 style="margin:0 0 4px;font-size:20px">Envios</h2>
-    <p style="margin:0;color:var(--mute)">${n ? `${n} foto(s) guardadas no celular.` : 'Todas as fotos foram enviadas.'}${tem('retro') ? ` ${MED.filter(m => !m.enviado).length} medição(ões) de retro no celular.` : ''} ${CFG.API_URL ? '' : 'Modo demonstração: as fotos ficam só neste celular.'}</p>
+    <p style="margin:0;color:var(--mute)">${n ? `${n} foto(s) guardadas no celular.` : 'Todas as fotos foram enviadas.'}${tem('retro') ? ` ${MED.filter(m => !m.enviado).length} medição(ões) de retro no celular.` : ''}${RDO.fila().ev.length + RDO.fila().ft.length ? ` ${RDO.fila().ev.length + RDO.fila().ft.length} envio(s) de RDO no celular.` : ''} ${CFG.API_URL ? '' : 'Modo demonstração: as fotos ficam só neste celular.'}</p>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="bt pri" id="mandar" ${!n || !navigator.onLine || !CFG.API_URL ? 'disabled' : ''}>Enviar agora</button><button class="bt" id="sair">Trocar usuário</button></div><button class="bt atu" id="atualizar" type="button">⟳ Atualizar trechos, pontos e app</button><p class="atu-st" id="atu-st">${esc(ATU_MSG)}</p><p style="margin:10px 0 0;color:var(--mute);font-size:12px">Versão do app: ${VERSAO_APP}</p></div>
     ${fs.map(f => { const u = URL.createObjectURL(f.blob); urls.push(u);
       return `<div class="env"><img src="${u}" alt=""><div><b>${esc(f.rod)} km ${esc(f.km)}</b> · ${esc(f.rotulo)}<small>${esc(f.origem)} · ${fmtData(f.data)}${f.alertas.length ? ' · ' + esc(f.alertas.join('; ')) : ''}</small>${f.erro ? `<small style="color:#B83832">Falhou: ${esc(f.erro)}</small>` : ''}</div>
-      <span class="tag ${f.enviado ? 'ok' : f.erro ? 'erro' : 'fila'}">${f.enviado ? 'Enviada' : f.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join('') || '<p class="vazio">Nenhuma foto ainda. Abra um ponto na aba Pontos para começar.</p>'}`;
+      <span class="tag ${f.enviado ? 'ok' : f.erro ? 'erro' : 'fila'}">${f.enviado ? 'Enviada' : f.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join('') || '<p class="vazio">Nenhuma foto ainda. Abra um ponto na aba Mapa para começar.</p>'}`;
+  tela.insertAdjacentHTML('beforeend', RDO.htmlEnvios());
   if (EXTRAS.length) tela.insertAdjacentHTML('beforeend', '<h3 class="h3">Pontos adicionais</h3>' + EXTRAS.map(x =>
     `<div class="env"><div class="rv" style="background:${COR_EXTRA};color:#fff">+</div><div><b>${esc(x.rod)} km ${esc(fmtKm(x.km))}</b> · ${esc(x.serv)}<small>${esc(x.os ? 'OS ' + x.os : 'Sem OS')} · ${fmtData(x.criado)}</small>${x.erro ? `<small style="color:#B83832">Falhou: ${esc(x.erro)}</small>` : ''}</div>
     <span class="tag ${x.enviado ? 'ok' : x.erro ? 'erro' : 'fila'}">${x.enviado ? 'Enviado' : x.erro ? 'Tentar de novo' : 'No celular'}</span></div>`).join(''));
@@ -581,8 +597,8 @@ function telaEnvios() {
     <span class="tag ${x.enviado ? 'ok' : x.erro ? 'erro' : 'fila'}">${x.enviado ? 'Enviada' : x.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join(''));
   if (PLUV.length) { const np = PLUV.filter(x => !x.enviado), er = np.find(x => x.erro);
     tela.insertAdjacentHTML('beforeend', `<h3 class="h3">Pluviométrico</h3><div class="env"><div class="rv">${PLUV.length}</div><div><b>${PLUV.length} marcação(ões) de tempo</b><small>${np.length ? np.length + ' ainda no celular' : 'Todas enviadas'}</small>${er ? `<small style="color:#B83832">Falhou: ${esc(er.erro)}</small>` : ''}</div><span class="tag ${np.length ? (er ? 'erro' : 'fila') : 'ok'}">${np.length ? (er ? 'Tentar de novo' : 'No celular') : 'Enviadas'}</span></div>`); }
-  $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado) || PLUV.some(x => !x.enviado) || ESP.some(x => !x.enviado)) || !navigator.onLine || !CFG.API_URL;
-  $('#mandar').onclick = enviar;
+  $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado) || PLUV.some(x => !x.enviado) || ESP.some(x => !x.enviado) || RDO.fila().ev.length || RDO.fila().ft.length) || !navigator.onLine || !CFG.API_URL;
+  $('#mandar').onclick = () => enviar(true);
   $('#sair').onclick = () => { limparLocal(); USU = null; telaLogin(); };
   $('#atualizar').onclick = atualizarTudo;
 }
@@ -599,7 +615,7 @@ async function atualizarTudo() {
     const r = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
     if (r) { await r.update().catch(() => {}); nova = !!(r.installing || r.waiting); }
   } catch (e) {}
-  ultimaAtualizacao = 0; const okP = !tem('campo') || await carregarPontos(), okR = await carregarRetro();
+  ultimaAtualizacao = Date.now(); const okP = !tem('campo') || await carregarPontos(), okR = await carregarRetro();
   await atualizarPontos(); enviar();
   const its = DADOS ? DADOS.os.reduce((s, o) => s + o.itens.length, 0) : 0, pts = DADOS ? DADOS.os.reduce((s, o) => s + o.itens.reduce((t, it) => t + it.pts.length, 0), 0) : 0;
   const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -1033,17 +1049,18 @@ function sessaoVencida() {
   aviso('Seu acesso venceu ou foi bloqueado pelo escritório. Entre de novo; as fotos guardadas continuam no celular.', 7000);
   telaLogin();
 }
-function marcarAba() { document.querySelectorAll('.abas button').forEach(b => b.dataset.a === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
+function marcarAba() { const at = aba === 'pontos' ? 'mapa' : aba; document.querySelectorAll('.abas button').forEach(b => b.dataset.a === at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
 function desenhar() {
   if (mapa) { pararPosicao(); mapa.remove(); mapa = null; }
   if (aba === 'pontos') novoPonto ? telaNovo() : pontoAberto ? telaPonto() : telaPontos();
   else if (aba === 'mapa') telaMapa();
+  else if (aba === 'rdo') RDO.desenhar();
   else if (aba === 'retro') estAberta ? telaEstacao() : telaRetro();
   else if (aba === 'pluv') telaPluv();
   else if (aba === 'esp') espNova ? telaEspNova() : telaEsp();
   else telaEnvios();
 }
-document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { aba = b.dataset.a; if (aba !== 'pontos') { pontoAberto = null; novoPonto = null; } if (aba !== 'retro') estAberta = null; if (aba !== 'esp') espNova = null; marcarAba(); desenhar(); });
+document.querySelectorAll('.abas button').forEach(b => b.onclick = () => { if (b.dataset.a === 'rdo' && aba === 'rdo') return RDO.paraHome(); aba = b.dataset.a; pontoAberto = null; novoPonto = null; if (aba === 'mapa') { let v = ''; try { v = localStorage.getItem('mapa_modo'); } catch (e) {} aba = v === 'pontos' ? 'pontos' : 'mapa'; } if (aba !== 'retro') estAberta = null; if (aba !== 'esp') espNova = null; marcarAba(); desenhar(); });
 
 async function carregarPontos() {
   if (!CFG.API_URL) { DADOS = await (await fetch('dados/exemplo.json')).json(); return true; }
@@ -1070,13 +1087,13 @@ async function carregarRetro() {
   try { RETRO = JSON.parse(localStorage.getItem('retro') || 'null'); } catch (e) { RETRO = null; }
   return true;
 }
-function limparLocal() { try { ['usu', 'pontos', 'retro', 'eq_pe'].forEach(k => localStorage.removeItem(k)); EQ = { pluv: [], esp: [], blocos: [] }; } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
+function limparLocal() { RDO.sair(); abriu = false; aba = 'pontos'; pontoAberto = null; novoPonto = null; if (db) tx('cfg', 'readwrite', s => { s.delete('rdo_srv'); s.delete('rdo_os'); }).catch(() => {}); try { ['usu', 'pontos', 'retro', 'eq_pe'].forEach(k => localStorage.removeItem(k)); EQ = { pluv: [], esp: [], blocos: [] }; } catch (e) {} if (db) tx('cfg', 'readwrite', s => s.delete('envio')).catch(() => {}); }
 // Abas conforme o perfil do cadastro (o servidor também confere cada pedido). Devolve true se a aba atual mudou.
 function ajustarAbas() {
-  const ve = a => a === 'envios' || (a === 'retro' ? tem('retro') : a === 'pluv' ? tem('pluv') : a === 'esp' ? tem('esp') : tem('campo'));
+  const ve = a => a === 'envios' || (a === 'retro' ? tem('retro') : a === 'pluv' ? tem('pluv') : a === 'esp' ? tem('esp') : a === 'rdo' ? tem('rdo') : tem('campo'));
   document.querySelectorAll('.abas button').forEach(b => { b.hidden = !ve(b.dataset.a); });
   const antes = aba;
-  if (!ve(aba)) aba = ['pontos', 'retro', 'esp', 'pluv', 'envios'].find(ve);
+  if (!ve(aba)) aba = ['rdo', 'pontos', 'retro', 'esp', 'pluv', 'envios'].find(ve);
   marcarAba();
   return aba !== antes;
 }
@@ -1094,6 +1111,18 @@ function semServidor() {
   $('#abas').hidden = true; window.addEventListener('hashchange', () => { if (/(?:^#|&)s=/.test(location.hash)) location.reload(); });
   tela.innerHTML = `<div class="vazio" style="padding:24px 18px;text-align:left;line-height:1.5"><b style="font-size:17px">Falta o endereço do servidor neste celular</b><br><br>Abra no Chrome o link do app que o escritório enviou (o que termina com <b>#s=</b>…). Ele grava o endereço e o app volta a funcionar com os trechos e pontos das OS.<br><br><b>Não desinstale o app e não limpe os dados do Chrome</b>: as fotos que estiverem guardadas continuam no celular e sobem depois.</div>`;
 }
+// Aba RDO (rdo/rdo.js): recebe daqui o banco do celular, o GPS, a câmera e a conversa com o servidor
+const RDO = window.RDO;
+RDO.ligar({
+  tela, aviso, fechaAviso: () => { $('#aviso').hidden = true; }, salvar, pegar, todos, uuid, gps, nomeRod, verFoto,
+  apagar: (st, k) => tx(st, 'readwrite', s => { s.delete(k); }), usu: () => USU, tem: () => tem('rdo'), aba: () => aba, api: () => CFG.API_URL, online: () => navigator.onLine,
+  post: async corpo => (await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...corpo, token: (USU || {}).token || '' }) })).json(),
+  b64: blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); }),
+  mandar: () => { contarFila(); enviar(); }, rodovias: rodoviasCRNOR,
+  kmDe: async (lat, lon) => { await carregarKm(); const k = kmDe(lat, lon, 500); return k && { rod: k.rod, km: fmtKm(k.km) }; },
+  pegarFoto: (origem, cb) => { alvo = { rdo: cb, origem }; const i = origem === 'Câmera' ? $('#in-cam') : $('#in-gal'); i.value = ''; i.click(); }
+});
+let abriu = false;
 async function iniciar() {
   $('#abas').hidden = false; $('#quem').textContent = USU.nome;
   // abas conforme o perfil do cadastro (o servidor também confere cada pedido)
@@ -1102,7 +1131,9 @@ async function iniciar() {
   if (!(await carregarRetro())) return;
   ajustarAbas();
   ultimaAtualizacao = Date.now(); guardarCfgEnvio();
-  await recarregar(); desenhar(); enviar();
+  if (!abriu && tem('rdo')) aba = 'rdo'; else if (!abriu && visao && tem('campo')) aba = visao; // quem tem RDO abre na aba RDO; os demais, onde pararam
+  abriu = true; marcarAba();
+  await RDO.iniciar(); await recarregar(); desenhar(); enviar();
   if (CFG.API_URL) setTimeout(atualizarPontos, 1500); // seções novas da planilha de Permissões, blocos das OS e lançamentos da equipe
 }
 (async () => {

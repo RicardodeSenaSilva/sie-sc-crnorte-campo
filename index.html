@@ -16,6 +16,7 @@
 <link rel="apple-touch-icon" href="icone-192.png">
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="rdo/rdo.css">
 </head>
 <body>
 <header class="top">
@@ -29,7 +30,7 @@
 <div id="visor" class="visor" role="dialog" aria-modal="true" aria-labelledby="vis-t" hidden><div class="vh"><b id="vis-t">Foto</b><button type="button" id="vis-x">Fechar</button></div><div class="vb"><p id="vis-msg"></p><img id="vis-img" alt="Foto em tamanho grande"></div></div>
 
 <nav class="abas" id="abas" hidden>
-  <button data-a="pontos" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Pontos</button>
+  <button data-a="rdo" hidden><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 9h6M9 13h6M9 17h3"/></svg>RDO</button>
   <button data-a="mapa"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>Mapa</button>
   <button data-a="esp" hidden><svg viewBox="0 0 24 24"><path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/></svg>Espessura</button>
   <button data-a="pluv" hidden><svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 8a3.5 3.5 0 0 1 0 7H7zM8 18l-1 3M12 18l-1 3M16 18l-1 3"/></svg>Pluviométrico</button>
@@ -45,6 +46,9 @@
 <script src="config.js"></script>
 <script src="lib/leaflet.js"></script>
 <script src="lib/exifr.lite.js"></script>
+<script src="rdo/placas.js"></script>
+<script src="rdo/folha.js"></script>
+<script src="rdo/rdo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
