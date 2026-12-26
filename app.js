@@ -3,6 +3,7 @@
 // até serem enviadas ao Apps Script configurado em config.js.
 {
 const CFG = window.CFG || {};
+const DEMO = /[?&]demo\b/.test(location.search); // modo demonstração só se pedido no endereço
 // Endereço do servidor: não fica no repositório público. Vem no link de instalação (#s=...) e fica guardado só neste celular.
 {
   const m = location.hash.match(/(?:^#|&)s=([A-Za-z0-9_-]{20,120})/);
@@ -14,7 +15,7 @@ const CFG = window.CFG || {};
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '18 (21/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '19 (26/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -1057,6 +1058,20 @@ function ajustarAbas() {
   marcarAba();
   return aba !== antes;
 }
+// v19: o endereço do servidor fica guardado em dois lugares (localStorage e IndexedDB). Se faltar nos dois, o app NÃO entra no modo
+// demonstração (que mostrava um trecho fictício da SC-108): pede para abrir o link de instalação. Demonstração só com ?demo no endereço.
+async function garantirServidor() {
+  try {
+    if (CFG.API_URL) { const id = (CFG.API_URL.match(/\/s\/([A-Za-z0-9_-]{20,120})\//) || [])[1]; if (id) await salvar('cfg', { k: 'api', id }); return; }
+    const a = await pegar('cfg', 'api'), e = await pegar('cfg', 'envio');
+    const id = (a && a.id) || ((e && e.api || '').match(/\/s\/([A-Za-z0-9_-]{20,120})\//) || [])[1];
+    if (id) { CFG.API_URL = 'https://script.google.com/macros/s/' + id + '/exec'; try { localStorage.setItem('api_id', id); } catch (x) {} }
+  } catch (x) {}
+}
+function semServidor() {
+  $('#abas').hidden = true; window.addEventListener('hashchange', () => { if (/(?:^#|&)s=/.test(location.hash)) location.reload(); });
+  tela.innerHTML = `<div class="vazio" style="padding:24px 18px;text-align:left;line-height:1.5"><b style="font-size:17px">Falta o endereço do servidor neste celular</b><br><br>Abra no Chrome o link do app que o escritório enviou (o que termina com <b>#s=</b>…). Ele grava o endereço e o app volta a funcionar com os trechos e pontos das OS.<br><br><b>Não desinstale o app e não limpe os dados do Chrome</b>: as fotos que estiverem guardadas continuam no celular e sobem depois.</div>`;
+}
 async function iniciar() {
   $('#abas').hidden = false; $('#quem').textContent = USU.nome;
   // abas conforme o perfil do cadastro (o servidor também confere cada pedido)
@@ -1077,6 +1092,8 @@ async function iniciar() {
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // pede ao Android para não apagar as fotos guardadas
   try { await abrirDB(); } catch (e) { tela.innerHTML = '<p class="vazio">Este celular não permitiu guardar dados. Abra o app pelo Chrome atualizado.</p>'; return; }
+  await garantirServidor();
+  if (!CFG.API_URL && !DEMO) { semServidor(); return; }
   if (USU && (!USU.expira || USU.expira < Date.now())) { USU = null; try { localStorage.removeItem('usu'); } catch (e) {} }
   USU ? iniciar() : telaLogin();
 })();
