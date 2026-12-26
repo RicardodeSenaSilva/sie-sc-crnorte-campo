@@ -1,3 +1,21 @@
+// Regras que o app e o painel web usam iguais: itens de implantação do contrato e placa diferente da OS da fábrica.
+window.RDO_REGRA = (() => {
+const n = v => Number(String(v ?? '').replace('+', '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0;
+const dec = (v, x = 2) => n(v) ? n(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: x }) : '';
+const OUT = 'OUTRA';
+const PEL = [['III+SI', 'III + SI'], ['X+SI', 'X + SI'], ['X+X', 'X + X', 'placa aérea']]; // os três itens de placa do contrato
+const LIV = { tam: ['la', 'al', 'dm'], tr: ['rl', 'rh', 'rd'] };
+const nomeT = (e, c) => { const [a, b, m] = LIV[c]; return e[c] !== OUT ? e[c] || '' : n(e[m]) ? `D=${dec(e[m])}` : n(e[a]) && n(e[b]) ? `${dec(e[a])}x${dec(e[b])}` : ''; };
+/* implantação: itens do contrato por suporte e tamanho. [nome, explicação, tamanhos que casam, código, poste] */
+const IMP = { P: [['1,00 m', '1 poste, placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168531', 'P8'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168533', 'P10'], ['3,00x1,50', '2 postes', ['3,00x1,50'], 'CPU168536', 'P10'], ['4,00x2,00', '2 postes', ['4,00x2,00'], 'CPU168538', 'P10']],
+  M: [['R-1', 'PARE', ['R1 L=0,414', 'R1 L=0,80'], 'CPU168591'], ['R-2', 'triângulo', ['R2 L=0,90'], 'CPU169027'], ['1,00 m', 'placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168604'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168652'], ['2,00x0,50', 'indicativa estreita', ['2,00x0,50'], 'CPU168650'], ['0,62x1,00', 'ponto de ônibus', ['0,62x1,00'], 'CPU168648'], ['0,50x0,67', 'marco de km', ['0,50x0,67'], 'CPU168646'], ['0,30x0,90', 'marcador de perigo', ['0,30x0,90'], 'CPU168645'], ['0,50x1,50', 'marcador de perigo', ['0,50x1,50'], 'CPU168649'], ['0,50x0,60', 'delineador', ['0,50x0,60'], 'CPU168606']] };
+const temImp = e => ['I', 'S'].includes(e.serv) && /^(P8|P10|PC)$/.test(e.poste || '') && !!nomeT(e, 'tam'), lisImp = e => IMP[e.poste === 'PC' ? 'M' : 'P'];
+const impAuto = e => { const i = temImp(e) && lisImp(e).find(i => i[2].includes(nomeT(e, 'tam')) && (!i[4] || i[4] === e.poste)); return i ? i[0] : ''; };
+const semImp = e => temImp(e) && !impAuto(e), verImp = e => temImp(e) && !!impAuto(e) && !!e.im && e.im !== impAuto(e);
+const medF = f => f.un ? dec(f.w) + ' m' : dec(f.w) + 'x' + dec(f.h), tamF = f => f.un ? 'R1 L=0,80' : Number(f.w) === Number(f.h) && /^R-(?![12]$)/.test(f.cod || '') ? 'D=' + dec(f.w) : Number(f.w) === 1 && Number(f.h) === 1 && /^A-/.test(f.cod || '') ? 'L=1,00' : medF(f), nPel = p => (PEL.find(x => x[0] === p) || ['', p])[1];
+const difOS = (e, f) => { const t = nomeT(e, 'tam'); return f ? [t && t !== tamF(f) && `tamanho ${t}, e na OS está ${tamF(f)}`, f.pel && e.pel && e.pel !== f.pel && `película ${nPel(e.pel)}, e na OS está ${nPel(f.pel)}`].filter(Boolean).join('; ') : ''; };
+return { PEL, LIV, nomeT, IMP, temImp, lisImp, impAuto, semImp, verImp, medF, tamF, nPel, difOS };
+})();
 // Folha pronta do RDO, com as mesmas colunas da folha de papel. Usada pelo app e pelo painel web.
 window.RDO_FOLHA = (r, nomeRod) => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');

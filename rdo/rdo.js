@@ -28,7 +28,6 @@ const AR = { 'R1 L=0,414': .8276, 'R2 L=0,90': .3507, 'D=1,00': .7854, 'L=1,00':
 const OUT = 'OUTRA', CIC = { '1X1': [1, 2], '2X2': [2, 4], '2X4': [2, 6], '4X4': [4, 8], '4X12': [4, 16] };
 const TINTA = ['Tinta branca (balde)', 'Tinta amarela (balde)', 'Microesfera (saco)', 'Solvente (L)', 'Termoplástico (saco)', 'Plástico a frio (balde)'];
 const FOLHAS = ['Pintura', 'Tachas e Defensas', 'Placas'], KS = ['pint', 'disp', 'plac'], TIT = { pint: 'Pintura', disp: 'Tachas e defensas', plac: 'Placas' };
-const PEL = [['III+SI', 'III + SI'], ['X+SI', 'X + SI'], ['X+X', 'X + X', 'placa aérea']]; // os três itens de placa do contrato
 const CHUVA = { M: 'Choveu de manhã', T: 'Choveu à tarde', D: 'Choveu o dia todo', N: 'Não houve chuva nem parada' };
 
 /* ---- estado ---- */
@@ -75,20 +74,12 @@ function falta(k, e) {
   return r.map(c => NOME[c] || c);
 }
 /* tamanho da placa. Outra Área: L x H, ou D para placa redonda. PARE (octógono) e R-2 (triângulo) têm conta própria no L x H */
-const LIV = { tam: ['la', 'al', 'dm'], tr: ['rl', 'rh', 'rd'] };
+const { PEL, LIV, nomeT, lisImp, temImp, impAuto, semImp, verImp, medF, tamF, nPel } = window.RDO_REGRA; // regras comuns ao painel, em folha.js
 const forma = c => c === 'R-1' ? [2 * (Math.SQRT2 - 1), 'octógono'] : c === 'R-2' ? [.5, 'triângulo'] : [1, ''], redonda = c => /^R-\d+[a-d]?$/.test(c || '') && !/^R-[12]$/.test(c);
 const areaT = (e, c) => { if (e[c] !== OUT) return AR[e[c]] || 0; const [a, b, d] = LIV[c], x = n(e[d]) ? Math.PI * n(e[d]) ** 2 / 4 : n(e[a]) * n(e[b]) * forma(e.cod)[0]; return Math.round(x * 1e4) / 1e4; };
-const nomeT = (e, c) => { const [a, b, m] = LIV[c]; return e[c] !== OUT ? e[c] || '' : n(e[m]) ? `D=${dec(e[m])}` : n(e[a]) && n(e[b]) ? `${dec(e[a])}x${dec(e[b])}` : ''; };
 const daFab = e => FAB.find(f => e.it && f.os === e.os && String(f.it) === String(e.it));
-/* implantação: itens do contrato por suporte e tamanho. [nome, explicação, tamanhos que casam, código, poste] */
-const IMP = { P: [['1,00 m', '1 poste, placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168531', 'P8'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168533', 'P10'], ['3,00x1,50', '2 postes', ['3,00x1,50'], 'CPU168536', 'P10'], ['4,00x2,00', '2 postes', ['4,00x2,00'], 'CPU168538', 'P10']],
-  M: [['R-1', 'PARE', ['R1 L=0,414', 'R1 L=0,80'], 'CPU168591'], ['R-2', 'triângulo', ['R2 L=0,90'], 'CPU169027'], ['1,00 m', 'placa redonda ou losango', ['D=1,00', 'L=1,00'], 'CPU168604'], ['2,00x1,00', '2 postes', ['2,00x1,00', '1,00x2,00'], 'CPU168652'], ['2,00x0,50', 'indicativa estreita', ['2,00x0,50'], 'CPU168650'], ['0,62x1,00', 'ponto de ônibus', ['0,62x1,00'], 'CPU168648'], ['0,50x0,67', 'marco de km', ['0,50x0,67'], 'CPU168646'], ['0,30x0,90', 'marcador de perigo', ['0,30x0,90'], 'CPU168645'], ['0,50x1,50', 'marcador de perigo', ['0,50x1,50'], 'CPU168649'], ['0,50x0,60', 'delineador', ['0,50x0,60'], 'CPU168606']] };
-const temImp = e => ['I', 'S'].includes(e.serv) && /^(P8|P10|PC)$/.test(e.poste || '') && !!nomeT(e, 'tam'), lisImp = e => IMP[e.poste === 'PC' ? 'M' : 'P'];
-const impAuto = e => { const i = temImp(e) && lisImp(e).find(i => i[2].includes(nomeT(e, 'tam')) && (!i[4] || i[4] === e.poste)); return i ? i[0] : ''; };
-const semImp = e => temImp(e) && !impAuto(e), verImp = e => temImp(e) && !!impAuto(e) && !!e.im && e.im !== impAuto(e);
 /* com OS da fábrica, tamanho e película vêm dela; se o encarregado marca outro, avisa e vale o da OS até conferir */
-const medF = f => f.un ? dec(f.w) + ' m' : dec(f.w) + 'x' + dec(f.h), tamF = f => f.un ? 'R1 L=0,80' : medF(f), nPel = p => (PEL.find(x => x[0] === p) || ['', p])[1];
-const difOS = e => { const f = daFab(e), t = nomeT(e, 'tam'); return f ? [t && t !== tamF(f) && `tamanho ${t}, e na OS está ${tamF(f)}`, f.pel && e.pel && e.pel !== f.pel && `película ${nPel(e.pel)}, e na OS está ${nPel(f.pel)}`].filter(Boolean).join('; ') : ''; };
+const difOS = e => window.RDO_REGRA.difOS(e, daFab(e));
 const avDif = e => difOS(e) ? `Diferente da OS ${e.os}: ${difOS(e)}. A medição usa o da OS até o Ricardo conferir.` : '';
 const semPel = () => T().plac.filter(e => ['I', 'S'].includes(e.serv) && !e.pel).length;
 /* perfil C: o TR (5.3.4.2, pág. 46 de 129) dá o perfil de cada tamanho. C 150 tem duas chapas e outros tamanhos não estão no TR: o encarregado escolhe */
@@ -440,7 +431,7 @@ async function clique(ev) {
   if (d.dex) { const [k, i] = d.dex.split('.'); T()[k].splice(i, 1); return des(); }
   if (d.pc) { S.pc = d.pc; S.fx = 0; if (d.pc !== 'F' && !S.ed.it && !PLACAS[S.ed.cod]) S.ed.cod = ''; return des(); }
   if (d.pl) { const q = S.ed; if (q.it) q.it = q.pel = q.os = q.tam = q.la = q.al = q.dm = q.pf = ''; q.vl = ''; q.cod = q.cod === d.pl ? '' : d.pl; return des(); }
-  if (d.fab) { const f = FAB[d.fab], q = S.ed, m = tamF(f); Object.assign(q, { vl: '', cod: f.cod, os: f.os, it: String(f.it), pf: '', pel: f.pel || '' }, AR[m] ? { tam: m, la: '', al: '', dm: '' } : { tam: OUT, la: dec(f.w), al: dec(f.h), dm: '' }); if (f.serv) q.serv = f.serv; if (q.poste !== '"') Object.assign(q, { poste: f.po || '', cp: f.cp || '', pf: f.pf || '', np: '' }); des(); return C.aviso(`Preenchido pela OS ${f.os}: medida ${medF(f)}${f.pel ? ', película ' + nPel(f.pel) : ''}${f.cp ? ` e poste de ${f.cp} m` : ''}.`); }
+  if (d.fab) { const f = FAB[d.fab], q = S.ed, m = tamF(f); Object.assign(q, { vl: '', cod: f.cod, os: f.os, it: String(f.it), pf: '', pel: f.pel || '' }, AR[m] ? { tam: m, la: '', al: '', dm: '' } : /^D=/.test(m) ? { tam: OUT, la: '', al: '', dm: dec(f.w) } : { tam: OUT, la: dec(f.w), al: dec(f.h), dm: '' }); if (f.serv) q.serv = f.serv; if (q.poste !== '"') Object.assign(q, { poste: f.po || '', cp: f.cp || '', pf: f.pf || '', np: '' }); des(); return C.aviso(`Preenchido pela OS ${f.os}: medida ${medF(f)}${f.pel ? ', película ' + nPel(f.pel) : ''}${f.cp ? ` e poste de ${f.cp} m` : ''}.`); }
   if (d.loc) { [S.ed.rod, S.ed.km, S.ed.lado] = daFab(S.ed).loc[d.loc]; return des(); }
   if (d.gps) { const e = S.ed; b.disabled = true; b.textContent = 'Lendo o GPS…'; const g = await C.gps(), k = g && await C.kmDe(g.lat, g.lon); if (S.ed !== e) return; if (k) { if (e.rod && e.rod !== k.rod) C.aviso(`Rodovia trocada para ${C.nomeRod(k.rod)}, pelo GPS.`, 5000); else C.aviso(`${C.nomeRod(k.rod)} km ${k.km}, pelo GPS (precisão de ${g.acc} m).`); e.rod = k.rod; e[d.gps] = k.km; } else C.aviso(g ? 'Você está longe das rodovias da CRNOR. Digite o km.' : 'Não consegui ler o GPS. Digite o km.'); return des(); }
   if (d.eq) { const q = T().eq, i = q.indexOf(d.eq); i < 0 ? q.push(d.eq) : q.splice(i, 1); return des(); }

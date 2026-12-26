@@ -88,6 +88,7 @@ async function emLote(itens, fn, n = 4) { let i = 0; const run = async () => { w
 
 // ---------- login ----------
 function telaLogin(msg) {
+  PRDO.limpar();
   $('nav').hidden = true; mostrar('login');
   $('l-msg').textContent = msg || (API ? '' : 'Abra o painel pelo link que recebeu do escritório (ele traz o endereço do servidor).');
 }
@@ -117,8 +118,8 @@ async function carregar(silencioso) {
   if (!silencioso) $('toast').hidden = true;
   montar(j);
   $('nav').hidden = false; $('quem').textContent = j.nome;
-  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro'), temPluv = (j.perfis || []).includes('pluv'), temEsp = (j.perfis || []).includes('esp'), temDiario = (j.perfis || []).includes('diario');
-  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : a.dataset.v === 'pluv' ? !temPluv : a.dataset.v === 'esp' ? !temEsp : a.dataset.v === 'diario' ? !temDiario : !temCampo);
+  const temCampo = (j.perfis || []).includes('campo'), temRetro = (j.perfis || []).includes('retro'), temPluv = (j.perfis || []).includes('pluv'), temEsp = (j.perfis || []).includes('esp'), temDiario = (j.perfis || []).includes('diario'), temRdo = (j.perfis || []).includes('rdo');
+  document.querySelectorAll('nav a').forEach(a => a.hidden = a.dataset.v === 'retro' ? !temRetro : a.dataset.v === 'pluv' ? !temPluv : a.dataset.v === 'esp' ? !temEsp : a.dataset.v === 'diario' ? !temDiario : a.dataset.v === 'rdo' ? !temRdo : !temCampo);
   $('atu').textContent = fmtDH(j.gerado);
   $('fonte').textContent = `Fonte: ${((j.pontos || {}).os || []).length} OS, ${(j.extras || []).length} pontos adicionais, ${(j.fotos || []).length} fotos e ${(j.retro || []).length} medições de retro${temPluv ? `, ${(j.pluv || []).length} marcações do pluviométrico` : ''}${temEsp ? `, ${(j.esp || []).length} medições de espessura` : ''} recebidas do app. Km pela planilha de trechos CRNOR.`;
   iniciarFiltros(); if (temCampo) { iniciarMapa(); tudo(); }
@@ -126,7 +127,8 @@ async function carregar(silencioso) {
   if (temPluv && !document.querySelector('.pvdlg')) pluvio();
   if (temEsp) espessura();
   if (temDiario) diario();
-  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : temRetro ? '#retro' : temPluv ? '#pluv' : temEsp ? '#esp' : '#diario';
+  if (temRdo) PRDO.carregar(silencioso);
+  if (!location.hash || location.hash === '#login') location.hash = temCampo ? '#mapa' : temRetro ? '#retro' : temPluv ? '#pluv' : temEsp ? '#esp' : temDiario ? '#diario' : '#rdo';
   rota();
 }
 
@@ -827,5 +829,6 @@ async function doExcel(dias, med, bt) {
   } catch (e) { console.error(e); toast('Não consegui montar o Excel. Atualize a página e tente de novo.'); } finally { bt.disabled = false; }
 }
 
+PRDO.ligar({ $, esc, fmtD, fmtDH, toast, chamar, verFoto, nomeRod, XL, MED, usu: () => USU });
 USU ? carregar() : telaLogin();
 }
