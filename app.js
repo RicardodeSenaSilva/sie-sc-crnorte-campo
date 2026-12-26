@@ -15,7 +15,7 @@ const DEMO = /[?&]demo\b/.test(location.search); // modo demonstração só se p
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSAO_APP = '19 (26/12)'; // mudar junto com VERSAO do sw.js
+const VERSAO_APP = '20 (26/12)'; // mudar junto com VERSAO do sw.js
 const tela = $('#tela');
 const ICO = {
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -566,7 +566,7 @@ function telaEnvios() {
   const urls = [];
   tela.innerHTML = `<div class="pad"><h2 style="margin:0 0 4px;font-size:20px">Envios</h2>
     <p style="margin:0;color:var(--mute)">${n ? `${n} foto(s) guardadas no celular.` : 'Todas as fotos foram enviadas.'}${tem('retro') ? ` ${MED.filter(m => !m.enviado).length} medição(ões) de retro no celular.` : ''} ${CFG.API_URL ? '' : 'Modo demonstração: as fotos ficam só neste celular.'}</p>
-    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="bt pri" id="mandar" ${!n || !navigator.onLine || !CFG.API_URL ? 'disabled' : ''}>Enviar agora</button><button class="bt" id="sair">Trocar usuário</button></div><p style="margin:10px 0 0;color:var(--mute);font-size:12px">Versão do app: ${VERSAO_APP}</p></div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="bt pri" id="mandar" ${!n || !navigator.onLine || !CFG.API_URL ? 'disabled' : ''}>Enviar agora</button><button class="bt" id="sair">Trocar usuário</button></div><button class="bt atu" id="atualizar" type="button">⟳ Atualizar trechos, pontos e app</button><p class="atu-st" id="atu-st">${esc(ATU_MSG)}</p><p style="margin:10px 0 0;color:var(--mute);font-size:12px">Versão do app: ${VERSAO_APP}</p></div>
     ${fs.map(f => { const u = URL.createObjectURL(f.blob); urls.push(u);
       return `<div class="env"><img src="${u}" alt=""><div><b>${esc(f.rod)} km ${esc(f.km)}</b> · ${esc(f.rotulo)}<small>${esc(f.origem)} · ${fmtData(f.data)}${f.alertas.length ? ' · ' + esc(f.alertas.join('; ')) : ''}</small>${f.erro ? `<small style="color:#B83832">Falhou: ${esc(f.erro)}</small>` : ''}</div>
       <span class="tag ${f.enviado ? 'ok' : f.erro ? 'erro' : 'fila'}">${f.enviado ? 'Enviada' : f.erro ? 'Tentar de novo' : 'No celular'}</span></div>`; }).join('') || '<p class="vazio">Nenhuma foto ainda. Abra um ponto na aba Pontos para começar.</p>'}`;
@@ -584,6 +584,28 @@ function telaEnvios() {
   $('#mandar').disabled = !(n || MED.some(m => !m.enviado) || EXTRAS.some(x => !x.enviado) || PLUV.some(x => !x.enviado) || ESP.some(x => !x.enviado)) || !navigator.onLine || !CFG.API_URL;
   $('#mandar').onclick = enviar;
   $('#sair').onclick = () => { limparLocal(); USU = null; telaLogin(); };
+  $('#atualizar').onclick = atualizarTudo;
+}
+// Botão Atualizar (Envios): busca de novo trechos, pontos, retro e lançamentos da equipe e procura versão nova do app.
+// Não apaga nada do celular: fotos e medições ainda não enviadas continuam guardadas e seguem para o envio.
+let ATU_MSG = '';
+async function atualizarTudo() {
+  const b = $('#atualizar'), st = $('#atu-st');
+  if (!CFG.API_URL) { aviso('Falta o endereço do servidor. Abra o link do app que o escritório enviou.'); return; }
+  if (!navigator.onLine) { aviso('Sem sinal agora. Tente de novo quando tiver internet; nada foi apagado.'); return; }
+  b.disabled = true; b.textContent = 'Atualizando…'; st.textContent = '';
+  let nova = false;
+  try {
+    const r = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (r) { await r.update().catch(() => {}); nova = !!(r.installing || r.waiting); }
+  } catch (e) {}
+  ultimaAtualizacao = 0; const okP = !tem('campo') || await carregarPontos(), okR = await carregarRetro();
+  await atualizarPontos(); enviar();
+  const its = DADOS ? DADOS.os.reduce((s, o) => s + o.itens.length, 0) : 0, pts = DADOS ? DADOS.os.reduce((s, o) => s + o.itens.reduce((t, it) => t + it.pts.length, 0), 0) : 0;
+  const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  ATU_MSG = !(okP && okR) ? `Não consegui falar com o servidor às ${h}. Usando a última cópia do celular.` : nova ? `Versão nova encontrada às ${h}. O app vai reabrir sozinho em instantes.` : `Atualizado às ${h}: ${its} trecho(s) de OS, ${pts} pontos. Versão ${VERSAO_APP} é a mais nova.`;
+  if (nova) navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+  if (aba === 'envios') desenhar();
 }
 // ---------- retrorrefletividade (perfil Retro) ----------
 // NBR 14723:2020: estações sorteadas pelo escritório; >= 10 leituras por marca; média sem o maior e o menor valor (3.4.1.1).
