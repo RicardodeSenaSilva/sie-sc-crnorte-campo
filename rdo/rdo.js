@@ -26,7 +26,7 @@ const POS = [['P8', 'Polimérico 8 cm'], ['P10', 'Polimérico 10 cm'], ['PC', 'P
 const SER = [['I', 'Implantação'], ['S', 'Substituição'], ['R', 'Remoção'], ['RC', 'Recomposição'], ['L', 'Limpeza']];
 const AR = { 'R1 L=0,414': .8276, 'R2 L=0,90': .3507, 'D=1,00': .7854, 'L=1,00': 1, '2,00x1,00': 2, '3,00x1,50': 4.5, '4,00x2,00': 8, '2,00x0,50': 1, '0,62x1,00': .62, '0,50x0,67': .335, '0,30x0,90': .27, '0,50x1,50': .75, '0,50x0,60': .3, '1,00x2,00': 2, '0,80x0,40': .32, 'R1 L=0,80': .5302 };
 const OUT = 'OUTRA', CIC = { '1X1': [1, 2], '2X2': [2, 4], '2X4': [2, 6], '4X4': [4, 8], '4X12': [4, 16] };
-const TINTA = ['Tinta branca (balde)', 'Tinta amarela (balde)', 'Microesfera (saco)', 'Solvente (L)', 'Termoplástico (saco)', 'Plástico a frio (balde)'];
+const MATER = window.RDO_MAT, GMAT = { p: 'Pintura', t: 'Tachas e dispositivos' };
 const FOLHAS = ['Pintura', 'Tachas e Defensas', 'Placas'], KS = ['pint', 'disp', 'plac'], TIT = { pint: 'Pintura', disp: 'Tachas e defensas', plac: 'Placas' };
 const CHUVA = { M: 'Choveu de manhã', T: 'Choveu à tarde', D: 'Choveu o dia todo', N: 'Não houve chuva nem parada' };
 
@@ -124,7 +124,7 @@ function mudancas(a, b, da, db) {
   [['ch', 'Chuva'], ['mot', 'Motivo da paralisação'], ['obs', 'Observações'], ['carro', 'Carro apoio'], ['maq', 'Máquina']].forEach(([c, t]) => { if ((a[c] || '') !== (b[c] || '')) o.push(`${t}: era ${vt(CHUVA[a[c]] || a[c])}, virou ${vt(CHUVA[b[c]] || b[c])}`); });
   if ((a.eq || []).join() !== (b.eq || []).join()) o.push(`Equipe: era ${vt((a.eq || []).join(', '))}, virou ${vt((b.eq || []).join(', '))}`);
   if ((a.h || []).join() !== (b.h || []).join()) o.push(`Horário: era ${vt((a.h || []).filter(Boolean).join(' '))}, virou ${vt((b.h || []).filter(Boolean).join(' '))}`);
-  TINTA.forEach((t, i) => { const x = (a.mat || {})[i] || [], y = (b.mat || {})[i] || []; if ([0, 1, 2].some(j => (x[j] || '') !== (y[j] || ''))) o.push(`${t}: era recebeu ${vt(x[0])}, gastou ${vt(x[1])}; virou recebeu ${vt(y[0])}, gastou ${vt(y[1])}`); });
+  MATER.forEach(([i, t]) => { const x = (a.mat || {})[i] || [], y = (b.mat || {})[i] || []; if ([0, 1, 2].some(j => (x[j] || '') !== (y[j] || ''))) o.push(`${t}: era recebeu ${vt(x[0])}, gastou ${vt(x[1])}; virou recebeu ${vt(y[0])}, gastou ${vt(y[1])}`); });
   return o;
 }
 const retificando = () => !!S.R && S.R.st === 'retif', emitida = (k, u) => retificando() && S.R.orig.dados[k].some(o => o.u === u);
@@ -276,7 +276,10 @@ ed(k) {
   const em = S.ix >= 0 && emitida(k, S.ed.u);
   return volta(S.ix < 0 ? 'Novo lançamento' : 'Alterar lançamento', TIT[k], k) + X['ed' + k]() + `<div class="pe"><p class="aj m0" id="c-f"></p><button type="button" class="bt pri" data-act="salvar">Salvar</button>${k === 'plac' && /^(PO|SP|BD|")$/.test(S.ed.poste || '') ? '<button type="button" class="bt esc" data-act="mesma">Salvar e pôr outra placa nesta estrutura</button>' : ''}${S.ix >= 0 && !em ? '<button type="button" class="bt exc" data-act="excluir">Excluir</button>' : ''}${em ? '<p class="aj m0">Esta linha já foi emitida. Dá para corrigir, mas não para apagar.</p>' : ''}</div>`;
 },
-mat() { return volta('Controle de material', 'Digite só o que recebeu e gastou', 'top') + `<div class="card f">${TINTA.map((t, i) => { const m = T().mat[i] || ['', '', '']; return `<div class="lb"><span>${t}</span><div class="d4">${[['Tinha', 2], ['Recebeu', 0], ['Gastou', 1]].map(([r, j]) => `<label><span class="aj">${r}</span><input aria-label="${t}, ${r.toLowerCase()}" data-mt="${i}.${j}" inputmode="decimal" maxlength="8" value="${esc(m[j] || '')}"></label>`).join('')}<div class="tot"><small>Saldo</small><b data-sd="${i}">${saldo(m)}</b></div></div></div>`; }).join('')}</div><div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`; },
+mat() { // quem só lançou tachas ou defensas vê esse grupo primeiro
+  const r = T(), gr = r.disp.length && !r.pint.length ? ['t', 'p'] : ['p', 't'];
+  return volta('Controle de material', 'Digite só o que recebeu e gastou', 'top') + gr.map(g => `<div class="sec">${GMAT[g]}</div><div class="card f">${MATER.filter(x => x[2] === g && (x[0] !== 2 || (r.mat[2] || []).some(Boolean))).map(([i, t]) => { const m = r.mat[i] || ['', '', '']; return `<div class="lb"><span>${t}</span><div class="d4">${[['Tinha', 2], ['Recebeu', 0], ['Gastou', 1]].map(([r, j]) => `<label><span class="aj">${r}</span><input aria-label="${t}, ${r.toLowerCase()}" data-mt="${i}.${j}" inputmode="decimal" maxlength="8" value="${esc(m[j] || '')}"></label>`).join('')}<div class="tot"><small>Saldo</small><b data-sd="${i}">${saldo(m)}</b></div></div></div>`; }).join('')}</div>`).join('') + `<div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`;
+},
 fim() { return volta('Chuva, paralisação e observações', '', 'top') + `<div class="card f">${lb('Choveu ou parou?', chips('ch', [['N', 'Não houve'], ['M', 'Manhã'], ['T', 'Tarde'], ['D', 'Dia todo']], 'R'))}${T().ch && T().ch !== 'N' ? inp('mot', 'Motivo da paralisação', '', 'text', 'R') : ''}<label><span>Observações</span><textarea id="i-obs" rows="4" maxlength="900" data-in="R.obs" placeholder="Serviço sem sigla, interferência, faltou material…">${esc(T().obs)}</textarea></label></div><div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`; },
 rev() {
   const rt = retificando(), D = repet(), P = pend(), er = erroDia(), nm = { pint: 'Pintura', disp: 'Tachas', plac: 'Placa', fim: 'Fim do dia' }, M = rt ? mudancas(S.R.orig.dados, T(), S.R.orig.d, S.R.d) : [], nada = rt ? !M.length : !nLin(T()) && !T().obs && (!T().ch || T().ch === 'N');
@@ -317,7 +320,7 @@ function des(topo) {
 }
 function novoRasc(st) { // carro, máquina, equipe, horário e saldo de material vêm do último RDO preenchido no app
   const u = meus().find(x => x.via === 'APP' && !x.zer && x.dados), D = vazio(), d = u && u.dados;
-  if (d && st === 'rasc') { Object.assign(D, { carro: d.carro || '', maq: d.maq || '', eq: [...(d.eq || [])], h: [...(d.h || D.h)] }); TINTA.forEach((_, i) => { const m = (d.mat || {})[i]; if (m && (m[0] || m[1] || m[2])) D.mat[i] = ['', '', saldo(m)]; }); }
+  if (d && st === 'rasc') { Object.assign(D, { carro: d.carro || '', maq: d.maq || '', eq: [...(d.eq || [])], h: [...(d.h || D.h)] }); MATER.forEach(([i]) => { const m = (d.mat || {})[i]; if (m && (m[0] || m[1] || m[2])) D.mat[i] = ['', '', saldo(m)]; }); }
   return { id: C.uuid(), por: eu(), st, d: '', dados: D, criado: new Date().toISOString() };
 }
 async function ir(t) {

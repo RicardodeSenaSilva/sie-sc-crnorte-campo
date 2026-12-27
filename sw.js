@@ -1,5 +1,5 @@
 // Service worker: guarda a tela do app para abrir sem sinal.
-const VERSAO = 'sie-crnorte-v22';
+const VERSAO = 'sie-crnorte-v23';
 const CASCA = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'rdo/placas.js', 'rdo/folha.js', 'rdo/rdo.js', 'rdo/rdo.css', 'manifest.webmanifest', 'logo.png', 'sie.png', 'icone-192.png', 'icone-512.png', 'icone-mask-192.png', 'icone-mask-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/exifr.lite.js', 'lib/fontes/raleway-latin-700-normal.woff2', 'lib/fontes/raleway-latin-800-normal.woff2',
   'dados/exemplo.json', 'dados/exemplo_retro.json', 'dados/rodovias.json', 'dados/km.json'];
