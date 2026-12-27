@@ -21,12 +21,13 @@ const dh = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString
 
 /* ---- listas do contrato (as mesmas siglas da folha e da planilha da medição) ---- */
 const MAT = [['AC', 'Acrílica 0,6 mm', 'fa'], ['TA', 'Termoplástico aspersão', 'f'], ['PF', 'Plástico a frio 0,6', 'f'], ['PC', 'Plást. a frio cerâmica', 'f'], ['AR', 'Alto relevo', 'f'], ['PE', 'Plást. a frio estrutura', 'f'], ['EX', 'Extrudado 3,0 mm', 'a'], ['PS', 'Plást. a frio extrudado', 'a'], ['PR', 'Pré-formado', 'a'], ['MF', 'Meio-fio / new jersey', 'a'], ['RF', 'Remoção fresagem', 'fa'], ['RJ', 'Remoção jateamento', 'fa']];
-const DIS = [['TB', 'Tacha bidirecional'], ['TM', 'Tacha monodirecional'], ['TC', 'Tachão bidirecional'], ['LED', 'Tacha LED solar'], ['RT', 'Remoção de tacha'], ['RTC', 'Remoção de tachão'], ['DF', 'Defensa simples', 'm'], ['AN', 'Ancoragem', 'm'], ['TE', 'Terminal absorvedor'], ['TAE', 'Terminal aéreo'], ['TR', 'Transição p/ barreira'], ['SNJ', 'Sinaliz. New Jersey'], ['SDF', 'Sinaliz. de defensa'], ['AD', 'Adesivo lima-limão'], ['RDF', 'Remoção de defensa', 'm']];
+const DIS = [['TB', 'Tacha bidirecional'], ['TM', 'Tacha monodirecional'], ['TC', 'Tachão bidirecional'], ['TCM', 'Tachão monodirecional'], ['LED', 'Tacha LED solar'], ['RT', 'Remoção de tacha'], ['RTC', 'Remoção de tachão'], ['DF', 'Defensa simples', 'm'], ['AN', 'Ancoragem', 'm'], ['TE', 'Terminal absorvedor'], ['TAE', 'Terminal aéreo'], ['TR', 'Transição p/ barreira'], ['SNJ', 'Sinaliz. New Jersey'], ['SDF', 'Sinaliz. de defensa'], ['AD', 'Adesivo lima-limão'], ['RDF', 'Remoção de defensa', 'm']];
 const POS = [['P8', 'Polimérico 8 cm'], ['P10', 'Polimérico 10 cm'], ['PC', 'Perfil C metálico'], ['EX', 'Estrutura que já existia'], ['SP', 'Semipórtico novo'], ['PO', 'Pórtico novo'], ['BD', 'Bandeira nova']];
 const SER = [['I', 'Implantação'], ['S', 'Substituição'], ['R', 'Remoção'], ['RC', 'Recomposição'], ['L', 'Limpeza']];
 const AR = { 'R1 L=0,414': .8276, 'R2 L=0,90': .3507, 'D=1,00': .7854, 'L=1,00': 1, '2,00x1,00': 2, '3,00x1,50': 4.5, '4,00x2,00': 8, '2,00x0,50': 1, '0,62x1,00': .62, '0,50x0,67': .335, '0,30x0,90': .27, '0,50x1,50': .75, '0,50x0,60': .3, '1,00x2,00': 2, '0,80x0,40': .32, 'R1 L=0,80': .5302 };
 const OUT = 'OUTRA', CIC = { '1X1': [1, 2], '2X2': [2, 4], '2X4': [2, 6], '4X4': [4, 8], '4X12': [4, 16] };
 const MATER = window.RDO_MAT, GMAT = { p: 'Pintura', t: 'Tachas e dispositivos' };
+const COR_D = { TB: ['AM/AM', 'BR/VR'], TM: ['BR', 'AM'], TC: ['BR', 'AM', 'BR/VR', 'AM/AM'], TCM: ['BR', 'AM'], LED: ['BR', 'AM', 'BR/VR', 'AM/AM'] }; // TCM não tem item no contrato: fica anotado e não soma
 const FOLHAS = ['Pintura', 'Tachas e Defensas', 'Placas'], KS = ['pint', 'disp', 'plac'], TIT = { pint: 'Pintura', disp: 'Tachas e defensas', plac: 'Placas' };
 const CHUVA = { M: 'Choveu de manhã', T: 'Choveu à tarde', D: 'Choveu o dia todo', N: 'Não houve chuva nem parada' };
 
@@ -107,7 +108,7 @@ const resRdo = D => { const s = KS.filter(k => (D[k] || []).length).map(k => TIT
 /* serviço repetido: mesmo dia, rodovia, serviço e km que se cruza */
 const mesma = (k, a, b) => { if (a.rod !== b.rod || !a.rod) return 0; if (k === 'plac') return a.cod === b.cod && (window.KM_LE(a.km) || a.km) === (window.KM_LE(b.km) || b.km) && a.lado === b.lado && !!a.km && a.serv === b.serv;
   const i = Math.max(Math.min(n(a.ki), n(a.kf)), Math.min(n(b.ki), n(b.kf))), f = Math.min(Math.max(n(a.ki), n(a.kf)), Math.max(n(b.ki), n(b.kf))); if (f <= i) return 0;
-  return k === 'disp' ? a.sg === b.sg && a.lado === b.lado : a.tipo === b.tipo && (a.tipo === 't' ? a.tl === b.tl && a.cor === b.cor : a.tipo === 'a' ? a.dsc === b.dsc && (a.tx || '') === (b.tx || '') : ['be', 'bd', 'es', 'ed'].some(c => n(a[c]) && n(b[c]))); };
+  return k === 'disp' ? a.sg === b.sg && a.lado === b.lado && !(a.cor && b.cor && a.cor !== b.cor) : a.tipo === b.tipo && (a.tipo === 't' ? a.tl === b.tl && a.cor === b.cor : a.tipo === 'a' ? a.dsc === b.dsc && (a.tx || '') === (b.tx || '') : ['be', 'bd', 'es', 'ed'].some(c => n(a[c]) && n(b[c]))); };
 const repet = () => KS.flatMap(k => T()[k].flatMap((e, i) => { if (e.dok || (S.R.orig && S.R.orig.dados[k].some(o => o.u === e.u))) return [];
   const x = outros().find(x => x.d === S.R.d && (((x.via === 'FOTO' ? x.lido : x.dados) || {})[k] || []).some(b => !b.fora && mesma(k, e, b))); return x ? [[k, i, `em outro RDO seu desse dia, ${x.via === 'FOTO' ? 'por foto' : 'pelo app'}`]] : e.poste !== '"' && T()[k].slice(0, i).some(b => mesma(k, e, b)) ? [[k, i, 'neste mesmo RDO']] : []; }));
 /* saldo da OS da fábrica: servidor + o que está neste celular e ainda não subiu */
@@ -258,7 +259,7 @@ ${e.tipo === 'c' ? `<div class="d2">${inp('be', 'Bordo esq. (m)')}${inp('bd', 'B
     : lb('O que é', chips('dsc', ['Seta', 'Zebrado', 'Legenda', 'Faixa de pedestre', 'Meio-fio', 'Outro'])) + (PED[e.dsc] ? inp('tx', ...PED[e.dsc], 'text') : '') + inp('m2', 'Área (m²)')}
 ${campoOS('Nº da OS')}<div class="tot"><span>Total calculado</span><b id="c-tot"></b></div><div id="c-al"></div></div>`;
 },
-eddisp() { const u = unD(S.ed); return `<div class="card f">${lb('Serviço', chips('sg', DIS.map(d => [d[0], d[0], d[1]])))}${trecho()}${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo'], ['EIXO', 'Eixo']]))}${/^(TB|TM|TC|LED)$/.test(S.ed.sg || '') ? lb('Cor do refletivo', chips('cor', ['Branca', 'Amarela', 'Branca/vermelha', 'Amarela/amarela'])) : ''}${inp('q', `Quantidade (${u === 'm' ? 'metros' : 'unidades'})`)}<div id="c-al"></div>${campoOS('Nº da OS')}${inp('obs', 'Observação', '', 'text')}</div>`; },
+eddisp() { const u = unD(S.ed); return `<div class="card f">${lb('Serviço', chips('sg', DIS.map(d => [d[0], d[0], d[1]])))}${trecho()}${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo'], ['EIXO', 'Eixo']]))}${S.ed.sg === 'TCM' ? '<div class="av m0">O contrato não tem item para tachão monodirecional. Fica anotado, mas não soma na medição até o escritório definir o código.</div>' : ''}${COR_D[S.ed.sg] ? lb('Cor do refletivo', chips('cor', COR_D[S.ed.sg]), 'BR branca, AM amarela, VR vermelha') : ''}${inp('q', `Quantidade (${u === 'm' ? 'metros' : 'unidades'})`)}<div id="c-al"></div>${campoOS('Nº da OS')}${inp('obs', 'Observação', '', 'text')}</div>`; },
 edplac() {
   const e = S.ed; ajPlaca(e); const nova = ['I', 'S'].includes(e.serv), mes = e.poste === '"', oss = [...new Set(FAB.map(f => f.os))], f = daFab(e);
   return `<div class="card f">${mes ? '<div class="av vd m0">Mais uma placa na <b>mesma estrutura</b> da linha de cima. Não conta outra estrutura.</div>' : ''}${campoRod()}<div class="d2">${inp('km', 'Km', '12+300', 'decimal')}<button type="button" class="gpsb" data-gps="km" style="align-self:end">Estou na placa</button></div>${lb('Lado', chips('lado', [['LD', 'Direito'], ['LE', 'Esquerdo']]))}
@@ -450,6 +451,7 @@ async function clique(ev) {
   if (d.ch) {
     const [o, c] = d.ch.split('.'), q = o === 'ed' ? S.ed : T(); q[c] = q[c] === d.v && c !== 'tipo' && c !== 'un' ? '' : d.v;
     if (c === 'tipo') { if (!(MAT.find(m => m[0] === q.mat) || ['', '', ''])[2].includes(d.v === 'a' ? 'a' : 'f')) q.mat = ''; (d.v === 'c' ? ['tt', 'tl', 'cor', 'q', 'dsc', 'tx', 'm2'] : d.v === 't' ? ['be', 'bd', 'es', 'ed', 'cb', 'ce', 'dsc', 'tx', 'm2'] : ['be', 'bd', 'es', 'ed', 'cb', 'ce', 'tt', 'tl', 'cor', 'q', 'lg']).forEach(x => q[x] = ''); }
+    if (c === 'sg' && !(COR_D[q.sg] || []).includes(q.cor)) q.cor = '';
     if (c === 'dsc') q.tx = ''; if (c === 'os' && q.it) q.it = ''; if (LIV[c] && q[c] !== OUT) LIV[c].forEach(x => q[x] = ''); if (c === 'poste') { if (!/^(P8|P10|PC)$/.test(q.poste)) q.np = q.cp = ''; if (q.poste !== 'BD') q.bra = ''; q.pf = ''; }
     if (c === 'serv') { if (!['I', 'S'].includes(q.serv)) q.poste = q.np = q.cp = q.bra = q.pel = ''; if (q.serv !== 'S') q.tr = q.rl = q.rh = q.rd = ''; if (!['R', 'RC'].includes(q.serv)) q.por = ''; }
     if (c === 'ch' && q.ch === 'N') q.mot = ''; return des();

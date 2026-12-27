@@ -54,7 +54,7 @@ const sel = (k, t, o) => `<label>${t}<select data-f="${k}"><option value="">${/M
 function linhasDe(x) { // resumo de cada serviço para a ficha
   const D = x.dados, km = e => `${nomeRod(e.rod || '')} km ${e.ki || e.km || ''}${e.kf ? ' a ' + e.kf : ''} ${e.lado || ''}`.trim();
   return [...(D.pint || []).map(e => [`Pintura ${e.mat || ''}${e.tt ? ', ' + e.tt : ''}`, km(e), [e.be && `bordo E ${e.be} m`, e.bd && `bordo D ${e.bd} m`, e.es && `eixo simples ${e.es} m`, e.ed && `eixo duplo ${e.ed} m`, e.tipo === 't' && e.q && `${e.q} ${e.un === 'm' ? 'm' : 'faixas'}`, e.m2 && `${e.m2} m²`, e.dsc && (e.tx || e.dsc)].filter(Boolean).join(' · '), e.fora]),
-    ...(D.disp || []).map(e => [`${e.sg || 'Dispositivo'}, ${e.q || ''} ${UM[e.sg] || 'un'}`, km(e), e.obs || '', e.fora]),
+    ...(D.disp || []).map(e => [`${e.sg || 'Dispositivo'}, ${e.q || ''} ${UM[e.sg] || 'un'}`, km(e), [e.cor && 'refletivo ' + e.cor, e.sg === 'TCM' && 'sem item no contrato, não soma', e.obs].filter(Boolean).join(' · '), e.fora]),
     ...(D.plac || []).map(e => [`${e.cod || 'Placa'}, ${R.nomeT(e, 'tam') || R.nomeT(e, 'tr')}`, km(e), [POS[e.poste] || e.poste, e.np && `${e.np} poste(s)`, e.cp && `${e.cp} m`, e.pel ? R.nPel(e.pel) : '', e.os ? 'OS ' + e.os : 'Sem OS da fábrica'].filter(Boolean).join(' · '), e.fora])];
 }
 function ficha(x) {
