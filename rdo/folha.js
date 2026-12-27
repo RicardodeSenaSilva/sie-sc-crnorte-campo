@@ -27,7 +27,7 @@ return { PEL, LIV, nomeT, IMP, temImp, lisImp, impAuto, semImp, verImp, medF, ta
 // Controle de material: [número fixo guardado no RDO, nome, grupo]. Nunca reaproveitar um número. O 2 é a microesfera sem tipo, de RDO antigo: só aparece se tiver valor.
 window.RDO_MAT = [[0, 'Tinta branca (balde)', 'p'], [1, 'Tinta amarela (balde)', 'p'], [6, 'Microesfera DG-12 (saco)', 'p'], [7, 'Microesfera DG-04 (saco)', 'p'], [8, 'Microesfera Premix (saco)', 'p'], [2, 'Microesfera sem tipo (saco)', 'p'],
   [3, 'Solvente (L)', 'p'], [4, 'Termoplástico (saco)', 'p'], [5, 'Plástico a frio (balde)', 'p'],
-  [9, 'Tacha bidirecional AM/AM (un)', 't'], [17, 'Tacha bidirecional BR/VR (un)', 't'], [10, 'Tacha monodirecional (un)', 't'], [11, 'Tachão bidirecional (un)', 't'], [12, 'Tacha LED solar (un)', 't'], [13, 'Sinalizador New Jersey (un)', 't'], [14, 'Sinalizador de defensa (un)', 't'], [15, 'Adesivo lima-limão (un)', 't'], [16, 'Cola (kg)', 't']];
+  [9, 'Tacha bidirecional AM/AM (un)', 't'], [17, 'Tacha bidirecional BR/VR (un)', 't'], [10, 'Tacha monodirecional (un)', 't'], [11, 'Tachão bidirecional (un)', 't'], [18, 'Tachão monodirecional BR (un)', 't'], [19, 'Tachão monodirecional AM (un)', 't'], [12, 'Tacha LED solar (un)', 't'], [13, 'Sinalizador New Jersey (un)', 't'], [14, 'Sinalizador de defensa (un)', 't'], [15, 'Adesivo lima-limão (un)', 't'], [16, 'Cola (kg)', 't']];
 // Folha pronta do RDO, com as mesmas colunas da folha de papel. Usada pelo app e pelo painel web.
 window.RDO_FOLHA = (r, nomeRod) => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
