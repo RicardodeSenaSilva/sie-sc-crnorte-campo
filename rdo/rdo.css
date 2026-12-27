@@ -43,3 +43,4 @@ main{position:relative}
 .eqp{max-height:46vh;overflow:auto}#i-busca{margin-bottom:8px}
 
 .pdfs{padding-top:12px}.pdfs>.d2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pdfs .bt{white-space:normal;line-height:1.25}a.bt{display:grid;place-items:center;text-align:center;text-decoration:none;color:inherit}
+.gm summary{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 14px;font:800 15px Raleway,Arial;cursor:pointer;list-style:none}.gm summary::-webkit-details-marker{display:none}.gm summary span{flex:1}.gm summary small{font:400 13px Arial;color:var(--mute)}.gm summary::after{content:'›';font:700 20px Arial;transform:rotate(90deg)}.gm[open] summary::after{transform:rotate(-90deg)}.gm+.gm{border-top:1px solid var(--line)}.gm .card{margin-top:4px}

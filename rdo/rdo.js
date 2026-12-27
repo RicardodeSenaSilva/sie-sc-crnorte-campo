@@ -26,7 +26,7 @@ const POS = [['P8', 'Polimérico 8 cm'], ['P10', 'Polimérico 10 cm'], ['PC', 'P
 const SER = [['I', 'Implantação'], ['S', 'Substituição'], ['R', 'Remoção'], ['RC', 'Recomposição'], ['L', 'Limpeza']];
 const AR = { 'R1 L=0,414': .8276, 'R2 L=0,90': .3507, 'D=1,00': .7854, 'L=1,00': 1, '2,00x1,00': 2, '3,00x1,50': 4.5, '4,00x2,00': 8, '2,00x0,50': 1, '0,62x1,00': .62, '0,50x0,67': .335, '0,30x0,90': .27, '0,50x1,50': .75, '0,50x0,60': .3, '1,00x2,00': 2, '0,80x0,40': .32, 'R1 L=0,80': .5302 };
 const OUT = 'OUTRA', CIC = { '1X1': [1, 2], '2X2': [2, 4], '2X4': [2, 6], '4X4': [4, 8], '4X12': [4, 16] };
-const MATER = window.RDO_MAT, GMAT = { p: 'Pintura', t: 'Tachas e dispositivos' };
+const MATER = window.RDO_MAT, GMAT = { p: 'Tinta, microesfera e solvente', q: 'Termoplástico', f: 'Plástico a frio', t: 'Tachas e dispositivos' };
 const COR_D = { TB: ['AM/AM', 'BR/VR'], TM: ['BR', 'AM'], TC: ['BR', 'AM', 'BR/VR', 'AM/AM'], TCM: ['BR', 'AM'], LED: ['BR', 'AM', 'BR/VR', 'AM/AM'] }; // TCM não tem item no contrato: fica anotado e não soma
 const FOLHAS = ['Pintura', 'Tachas e Defensas', 'Placas'], KS = ['pint', 'disp', 'plac'], TIT = { pint: 'Pintura', disp: 'Tachas e defensas', plac: 'Placas' };
 const CHUVA = { M: 'Choveu de manhã', T: 'Choveu à tarde', D: 'Choveu o dia todo', N: 'Não houve chuva nem parada' };
@@ -128,6 +128,7 @@ function mudancas(a, b, da, db) {
   MATER.forEach(([i, t]) => { const x = (a.mat || {})[i] || [], y = (b.mat || {})[i] || []; if ([0, 1, 2].some(j => (x[j] || '') !== (y[j] || ''))) o.push(`${t}: era recebeu ${vt(x[0])}, gastou ${vt(x[1])}; virou recebeu ${vt(y[0])}, gastou ${vt(y[1])}`); });
   return o;
 }
+const qtMat = g => MATER.filter(x => x[2] === g && (T().mat[x[0]] || []).some(Boolean)).length, txMat = g => qtMat(g) ? qtMat(g) + ' com valor' : 'nada anotado';
 const retificando = () => !!S.R && S.R.st === 'retif', emitida = (k, u) => retificando() && S.R.orig.dados[k].some(o => o.u === u);
 
 /* ---- peças de tela ---- */
@@ -277,9 +278,10 @@ ed(k) {
   const em = S.ix >= 0 && emitida(k, S.ed.u);
   return volta(S.ix < 0 ? 'Novo lançamento' : 'Alterar lançamento', TIT[k], k) + X['ed' + k]() + `<div class="pe"><p class="aj m0" id="c-f"></p><button type="button" class="bt pri" data-act="salvar">Salvar</button>${k === 'plac' && /^(PO|SP|BD|")$/.test(S.ed.poste || '') ? '<button type="button" class="bt esc" data-act="mesma">Salvar e pôr outra placa nesta estrutura</button>' : ''}${S.ix >= 0 && !em ? '<button type="button" class="bt exc" data-act="excluir">Excluir</button>' : ''}${em ? '<p class="aj m0">Esta linha já foi emitida. Dá para corrigir, mas não para apagar.</p>' : ''}</div>`;
 },
-mat() { // quem só lançou tachas ou defensas vê esse grupo primeiro
-  const r = T(), gr = r.disp.length && !r.pint.length ? ['t', 'p'] : ['p', 't'];
-  return volta('Controle de material', 'Digite só o que recebeu e gastou', 'top') + gr.map(g => `<div class="sec">${GMAT[g]}</div><div class="card f">${MATER.filter(x => x[2] === g && (x[0] !== 2 || (r.mat[2] || []).some(Boolean))).map(([i, t]) => { const m = r.mat[i] || ['', '', '']; return `<div class="lb"><span>${t}</span><div class="d4">${[['Tinha', 2], ['Recebeu', 0], ['Gastou', 1]].map(([r, j]) => `<label><span class="aj">${r}</span><input aria-label="${t}, ${r.toLowerCase()}" data-mt="${i}.${j}" inputmode="decimal" maxlength="8" value="${esc(m[j] || '')}"></label>`).join('')}<div class="tot"><small>Saldo</small><b data-sd="${i}">${saldo(m)}</b></div></div></div>`; }).join('')}</div>`).join('') + `<div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`;
+mat() { // já abre o grupo do serviço lançado e o que tem saldo; os outros abrem com um toque
+  const r = T(), tem = i => (r.mat[i] || []).some(Boolean), us = { p: /^(AC|MF)$/, q: /^(TA|EX|AR)$/, f: /^(PF|PC|PE|PS)$/ }, usa = g => g === 't' ? r.disp.length : r.pint.some(e => us[g].test(e.mat || '')), qt = qtMat;
+  const nada = !Object.keys(GMAT).some(g => usa(g) || qt(g));
+  return volta('Controle de material', 'Digite só o que recebeu e gastou', 'top') + Object.keys(GMAT).map(g => `<details class="gm"${usa(g) || qt(g) || nada && g === 'p' ? ' open' : ''}><summary><span>${GMAT[g]}</span><small data-gm="${g}">${txMat(g)}</small></summary><div class="card f">${MATER.filter(x => x[2] === g && (!x[3] || tem(x[0]))).map(([i, t]) => { const m = r.mat[i] || ['', '', '']; return `<div class="lb"><span>${t}</span><div class="d4">${[['Tinha', 2], ['Recebeu', 0], ['Gastou', 1]].map(([r, j]) => `<label><span class="aj">${r}</span><input aria-label="${t}, ${r.toLowerCase()}" data-mt="${i}.${j}" inputmode="decimal" maxlength="8" value="${esc(m[j] || '')}"></label>`).join('')}<div class="tot"><small>Saldo</small><b data-sd="${i}">${saldo(m)}</b></div></div></div>`; }).join('')}</div></details>`).join('') + `<div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`;
 },
 fim() { return volta('Chuva, paralisação e observações', '', 'top') + `<div class="card f">${lb('Choveu ou parou?', chips('ch', [['N', 'Não houve'], ['M', 'Manhã'], ['T', 'Tarde'], ['D', 'Dia todo']], 'R'))}${T().ch && T().ch !== 'N' ? inp('mot', 'Motivo da paralisação', '', 'text', 'R') : ''}<label><span>Observações</span><textarea id="i-obs" rows="4" maxlength="900" data-in="R.obs" placeholder="Serviço sem sigla, interferência, faltou material…">${esc(T().obs)}</textarea></label></div><div class="pe"><button type="button" class="bt pri" data-ir="top">Pronto</button></div>`; },
 rev() {
@@ -477,7 +479,7 @@ function digitou(ev) {
     if (S.t === 'ed:plac' && o === 'ed') { const e = S.ed; if (c === 'cod') { e.it = e.vl = ''; if (/^[ra]-?\d/i.test(t.value) || S.pc === 'F') S.pc = catP(t.value) === 'F' ? 'R' : catP(t.value); S.fx = 0; $('#fita').outerHTML = fita(); $('#c-pl').textContent = PLACAS[e.cod] || ''; document.querySelectorAll('[data-pc]').forEach(b => b.classList.toggle('s', b.dataset.pc === S.pc)); }
       for (const m in LIV) { const [a, b, q] = LIV[m]; if ($('#ca-' + m)) { const z = c === q && t.value ? [a, b] : (c === a || c === b) && t.value ? [q] : []; z.forEach(x => { e[x] = ''; $('#i-' + x).value = ''; }); $('#ca-' + m).innerHTML = conta(m); } } }
     calc(); guardar();
-  } else if (d.mt) { const [i, j] = d.mt.split('.').map(Number), m = T().mat[i] = T().mat[i] || ['', '', '']; m[j] = t.value; $(`[data-sd="${i}"]`).textContent = saldo(m); guardar(); }
+  } else if (d.mt) { const [i, j] = d.mt.split('.').map(Number), m = T().mat[i] = T().mat[i] || ['', '', '']; m[j] = t.value; $(`[data-sd="${i}"]`).textContent = saldo(m); const g = MATER.find(x => x[0] === i)[2]; $(`[data-gm="${g}"]`).textContent = txMat(g); guardar(); }
   else if (d.h) { T().h[d.h] = t.value; guardar(); }
 }
 function mudou(ev) {
